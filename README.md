@@ -6,6 +6,8 @@ jako proxy Bluetooth. Zawiera też panel webowy węzła, Native API (TCP 6053), 
 mDNS (`_esphomelib._tcp`) i mostek BlueZ (skan BLE + GATT + reklamy dla HA).
 
 Wersja: **2026.12.1** (schemat `YYYY.M.P`, historia w [CHANGELOG.md](CHANGELOG.md)).
+Instrukcja uruchomienia z gotowego obrazu (z przykładowym `compose.yaml`, podłączeniem HA i
+rozwiązywaniem problemów): [docs/GUIDE.md](docs/GUIDE.md).
 
 ## Jak to działa
 

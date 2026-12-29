@@ -19,6 +19,8 @@ wersjonowanie: `YYYY.M.P` (rok.miesiąc.patch).
 - `APP_VERSION` = `2026.12.1` w `server.ts` i `runtime/ble_bridge.py` (mDNS `version` /
   `project_version`), package.json, metadata.json.
 - `README.md` i `CHANGELOG.md` (AGENTS.md zostaje lokalnie, poza repozytorium).
+- `docs/GUIDE.md` — przewodnik uruchomienia z gotowego obrazu GHCR: przykładowy `compose.yaml`,
+  `docker run`, podłączenie do Home Assistanta, tabela ENV, rozwiązywanie problemów.
 
 ### Security
 - **Usunięto `@google/genai` i flagę `MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API`** (szczątki
