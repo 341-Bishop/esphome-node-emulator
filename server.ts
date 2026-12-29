@@ -9,7 +9,7 @@ import readline from 'node:readline';
 import express from 'express';
 
 // Wersja projektu (YYYY.M.P) — spójna z package.json / CHANGELOG.md
-const APP_VERSION = '2026.12.1';
+const APP_VERSION = '2026.12.2';
 // Twarde limity ramek — chronią przed pamięciowym DoS od klienta LAN
 const MAX_NATIVE_API_FRAME = 1024 * 1024;
 const MAX_NATIVE_API_BUFFER = 2 * 1024 * 1024;
@@ -1266,12 +1266,20 @@ async function startServer() {
     });
   }
 
-  app.listen(node.webPort, '0.0.0.0', () => {
+  const httpServer = app.listen(node.webPort, '0.0.0.0', () => {
     node.emitLog(
       'I',
       'web_server',
       `Panel webowy nasłuchuje na http://${node.nodeIp}:${node.webPort} (logowanie: ${webAuth.enabled ? 'aktywne' : 'wyłączone'})`
     );
+  });
+  httpServer.on('error', (err: NodeJS.ErrnoException) => {
+    node.emitLog(
+      'E',
+      'web_server',
+      `Nie można otworzyć portu panelu ${node.webPort} (${err.code || err.message}). Zmień WEB_PORT w ENV lub zwolnij port — kończę pracę.`
+    );
+    process.exit(1);
   });
 }
 

@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# ESPHome Node Emulator 2026.12.1 — obraz wieloarchitekturowy (amd64 / arm64)
+# ESPHome Node Emulator — obraz wieloarchitekturowy (amd64 / arm64)
 
 # ---------- 1. Build frontendu (React/Vite) + bundla serwera (esbuild) ----------
 FROM node:22-bookworm-slim AS builder

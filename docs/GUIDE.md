@@ -128,7 +128,8 @@ istnieje, entrypoint generuje go z ENV przy pierwszym starcie. Pełna lista zmie
 
 | Objaw | Co sprawdzić |
 |-------|--------------|
-| Log: `Brak fizycznego adaptera Bluetooth` | czy `/sys/class/bluetooth/hci0` istnieje na hoście; czy montaż `/sys/class/bluetooth` jest w compose; czy adapter nie jest zablokowany (`rfkill list`) |
+| Kontener restartuje się w pętli, log: `EADDRINUSE ... 8080` | port panelu zajęty na hoście (przy `network_mode: host` port kontenera = port hosta). Ustaw `WEB_PORT=8088` (albo inny wolny) w `environment` |
+| Log: `Brak fizycznego adaptera Bluetooth (hci0)` | czy `/sys/class/bluetooth/hci0` istnieje na hoście; **czy w `volumes` są oba montaże** `/var/run/dbus:/var/run/dbus:ro` i `/sys/class/bluetooth:/sys/class/bluetooth:ro`; czy adapter nie jest zablokowany (`rfkill list`) |
 | Kilka adapterów, zły wybrany | ustaw `BT_ADAPTER_MAC=AA:BB:CC:DD:EE:FF` (MAC dongla) — entrypoint sam znajdzie `hciN` |
 | Log `Błąd inicjalizacji skanera BlueZ ... Permission denied` | montaż `/var/run/dbus:/var/run/dbus:ro` bywa niewystarczający na niektórych hostach — zmień na `:rw` (lub `:ro` na samym sockecie) |
 | HA nie widzi węzła po mDNS | `network_mode: host` obowiązkowo; sprawdź `avahi-browse -rt _esphomelib._tcp`; w ostateczności dodaj integrację ręcznie po IP:6053 |

@@ -5,6 +5,17 @@ Wszystkie istotne zmiany w tym projekcie będą udokumentowane w tym pliku.
 Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/),
 wersjonowanie: `YYYY.M.P` (rok.miesiąc.patch).
 
+## [2026.12.2] — 2026-12-29
+
+### Fixed
+- **Zajęty port panelu (`EADDRINUSE 0.0.0.0:8080`) kończył się nieobsłużonym błędem Node
+  i pętlą restartów kontenera.** Teraz serwer łapie błąd `listen`, loguje czytelny komunikat
+  („Nie można otworzyć portu panelu … Zmień WEB_PORT w ENV lub zwolnij port”) i kończy pracę
+  z kodem 1. Domyślny port 8080 często koliduje na hostach z `network_mode: host` — w takim
+  przypadku ustaw `WEB_PORT` na wolny port.
+- `docs/GUIDE.md`: wiersz w rozwiązywaniu problemów dla `EADDRINUSE` + przypomnienie, że bez
+  montaży `/var/run/dbus` i `/sys/class/bluetooth` węzeł nie zobaczy adaptera BLE.
+
 ## [2026.12.1] — 2026-12-29
 
 ### Added
