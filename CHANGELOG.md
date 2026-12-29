@@ -38,6 +38,8 @@ wersjonowanie: `YYYY.M.P` (rok.miesiąc.patch).
   Wcześniej auto-sort po RSSI przestawiał wiersze za każdą zmianą sygnału lub licznika pakietów.
 - **Favicon** z motywem Bluetooth (`public/favicon.svg`, run w kręgu na ciemnym tle) + `<link rel="icon">`
   w `index.html`.
+- Log subskrypcji reklam BLE nie spamuje już co kilkadziesiąt sekund — „Klient … zasubskrybował reklamy
+  Bluetooth Proxy" tylko przy pierwszej subskrypcji na danym połączeniu (HA ponawia je cyklicznie).
 
 ## [2026.12.2] — 2026-12-29
 

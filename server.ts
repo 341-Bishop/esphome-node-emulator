@@ -896,13 +896,17 @@ class EspHomeNodeRuntime {
       this.stateSubscribers.add(socket);
       this.pushSensorStates(socket);
     } else if (msgType === 66) {
+      const firstSubscribe = !this.bleApiSubscribers.has(socket);
       this.bleApiSubscribers.add(socket);
       const connectedCount = Array.from(this.bleDevices.values()).filter((d) => d.connected).length;
       const freeSlots = Math.max(0, this.maxBleConnections - connectedCount);
       socket.write(
         esphomeFrame(77, Buffer.concat([pbVarint(1, freeSlots), pbVarint(2, this.maxBleConnections)]))
       );
-      this.emitLog('I', 'bluetooth_proxy', `Klient ${peer} zasubskrybował reklamy Bluetooth Proxy`);
+      // HA ponawia subskrypcję co kilkadziesiąt sekund — logujemy tylko pierwsze zgłoszenie, żeby nie spamować
+      if (firstSubscribe) {
+        this.emitLog('I', 'bluetooth_proxy', `Klient ${peer} zasubskrybował reklamy Bluetooth Proxy`);
+      }
     }
   }
 
