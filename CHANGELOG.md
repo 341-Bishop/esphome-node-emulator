@@ -23,6 +23,10 @@ wersjonowanie: `YYYY.M.P` (rok.miesiąc.patch).
   cyklicznie co 10 s do subskrybentów Native API (wcześniej tylko raz — przy subskrypcji — więc encja
   w HA stała w miejscu). Panel: etykieta „Czas pracy węzła (od startu kontenera)" + osobno
   „Host (serwer)" (uptime hosta, `os.uptime()`).
+- **Mostek BlueZ na hostach z AppArmorem:** komunikat „An AppArmor policy prevents this sender…"
+  z D-Busa był nieczytelny — log podpowiada teraz `security_opt: ["apparmor=unconfined"]`
+  (w `GUIDE.md` wiersz troubleshootingu). Usunięty też `DeprecationWarning` bleak
+  (`adapter=` -> `bluez={"adapter": ...}`, z fallbackiem dla starszych wersji bleak).
 
 ## [2026.12.2] — 2026-12-29
 

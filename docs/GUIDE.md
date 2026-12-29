@@ -32,6 +32,9 @@ services:
     cap_add:
       - NET_ADMIN
       - NET_RAW
+    # Gdy host blokuje D-Bus profilem AppArmor (log: "AppArmor ... AccessDenied"):
+    # security_opt:
+    #   - apparmor=unconfined
     environment:
       - TZ=Europe/Warsaw
       # Tożsamość węzła widoczna w Home Assistant
@@ -132,6 +135,7 @@ istnieje, entrypoint generuje go z ENV przy pierwszym starcie. Pełna lista zmie
 | Log: `Brak fizycznego adaptera Bluetooth (hci0)` | czy `/sys/class/bluetooth/hci0` istnieje na hoście; **czy w `volumes` są oba montaże** `/var/run/dbus:/var/run/dbus:ro` i `/sys/class/bluetooth:/sys/class/bluetooth:ro`; czy adapter nie jest zablokowany (`rfkill list`) |
 | Kilka adapterów, zły wybrany | ustaw `BT_ADAPTER_MAC=AA:BB:CC:DD:EE:FF` (MAC dongla; skopiuj z panelu) — `hciN` jest wyliczany z MAC, `BT_HCI_DEVICE` to tylko fallback |
 | Panel pokazuje `MAC: —` przy adapterze | jądro nie eksponuje `/sys/class/bluetooth/hciN/address` i `hciconfig` nie odpowiedział (sprawdź, czy w kontenerze działa `hciconfig -a`; obraz zawiera bluez) |
+| Log `Błąd inicjalizacji skanera BlueZ ... AppArmor ... AccessDenied` | profil AppArmor hosta (`docker-default`) blokuje wysyłanie do systemowego D-Busa — dodaj do usługi w compose: `security_opt: ["apparmor=unconfined"]` (kontener i tak ma już `NET_ADMIN`/`NET_RAW`; ew. własny profil AppArmor dopuszczający D-Bus) |
 | Log `Błąd inicjalizacji skanera BlueZ ... Permission denied` | montaż `/var/run/dbus:/var/run/dbus:ro` bywa niewystarczający na niektórych hostach — zmień na `:rw` (lub `:ro` na samym sockecie) |
 | HA nie widzi węzła po mDNS | `network_mode: host` obowiązkowo; sprawdź `avahi-browse -rt _esphomelib._tcp`; w ostateczności dodaj integrację ręcznie po IP:6053 |
 | HA łączy się, po czym rozłącza | w `node.yaml` jest `api: encryption:` — usuń klucz (tryb `virtual_proxy` nie szyfruje) |

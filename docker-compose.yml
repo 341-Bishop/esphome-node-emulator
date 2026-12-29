@@ -12,6 +12,9 @@ services:
     cap_add:
       - NET_ADMIN
       - NET_RAW
+    # Gdy host blokuje D-Bus profilem AppArmor (log: "AppArmor ... AccessDenied"), odkomentuj:
+    # security_opt:
+    #   - apparmor=unconfined
     # Priorytet konfiguracji: zmienne ENV > lokalny /config/node.yaml > wartości domyślne.
     # Jeśli zamontujesz własny folder ./config:/config z ręcznym plikiem node.yaml,
     # możesz usunąć poniższe zmienne (zostaw tylko te, które chcesz nadpisać przez ENV).

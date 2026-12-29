@@ -104,13 +104,20 @@ class BlueZBridge:
             })
 
         try:
-            self.scanner = BleakScanner(detection_callback=on_detect, adapter=self.hci)
+            # bleak: nowsze wersje chcą bluez={'adapter': ...}; starsze znają tylko adapter=
+            try:
+                self.scanner = BleakScanner(detection_callback=on_detect, bluez={"adapter": self.hci})
+            except TypeError:
+                self.scanner = BleakScanner(detection_callback=on_detect, adapter=self.hci)
             await self.scanner.start()
             emit("ble_ready", {"hci": self.hci, "active": True})
             emit("log", {"level": "I", "tag": "bluetooth_proxy", "message": f"Aktywny skaner BlueZ uruchomiony na {self.hci}"})
         except Exception as exc:
             emit("ble_ready", {"hci": self.hci, "active": False, "error": str(exc)})
-            emit("log", {"level": "E", "tag": "bluetooth_proxy", "message": f"Błąd inicjalizacji skanera BlueZ ({self.hci}): {exc}"})
+            hint = ""
+            if "AccessDenied" in str(exc) or "AppArmor" in str(exc):
+                hint = " — host blokuje D-Bus polityką AppArmor; dodaj do compose: security_opt: [\"apparmor=unconfined\"]"
+            emit("log", {"level": "E", "tag": "bluetooth_proxy", "message": f"Błąd inicjalizacji skanera BlueZ ({self.hci}): {exc}{hint}"})
 
     async def handle_commands(self) -> None:
         loop = asyncio.get_running_loop()
@@ -131,7 +138,10 @@ class BlueZBridge:
                 elif action == "gatt_connect" and BLEAK_OK:
                     addr = str(cmd.get("address", "")).upper()
                     if addr and addr not in self.clients:
-                        client = BleakClient(addr, adapter=self.hci)
+                        try:
+                            client = BleakClient(addr, bluez={"adapter": self.hci})
+                        except TypeError:
+                            client = BleakClient(addr, adapter=self.hci)
                         await client.connect()
                         self.clients[addr] = client
                         emit("gatt_state", {"address": addr, "connected": True})
