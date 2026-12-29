@@ -1,0 +1,3 @@
+# Opcjonalne — tylko dla trybu ESPHOME_MODE=host_compile (build z ARG WITH_ESPHOME=1).
+# Ciężkie (pociąga PlatformIO); domyślny obraz virtual_proxy go nie potrzebuje.
+esphome>=2024.12.0

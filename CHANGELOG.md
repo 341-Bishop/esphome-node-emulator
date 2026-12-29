@@ -1,0 +1,48 @@
+# Changelog
+
+Wszystkie istotne zmiany w tym projekcie będą udokumentowane w tym pliku.
+
+Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/),
+wersjonowanie: `YYYY.M.P` (rok.miesiąc.patch).
+
+## [2026.12.1] — 2026-12-29
+
+### Added
+- **Dockerfile** (multi-stage: node:22-bookworm-slim + Python venv z bleak/dbus-fast/zeroconf)
+  — wcześniej repozytorium miało workflow `build-docker-image.yml` i `docker compose up`,
+  ale brakowało misma Dockerfile. Obraz zawiera HEALTHCHECK na `/api/health`.
+- Skrypt `build:server` (esbuild → `server.js`) — runtime nie wymaga już `tsx` ani Vite;
+  entrypoint uruchamia `node /app/server.js` (fallback: `tsx server.ts` w trybie dev).
+- `runtime/requirements-esphome.txt` — ciężki `esphome` przeniesiony za `ARG WITH_ESPHOME=1`
+  (tylko dla `ESPHOME_MODE=host_compile`); domyślny obraz jest lżejszy.
+- `OTA_ALLOW_UNAUTHENTICATED` (domyślnie `false`) — odblokowanie Web OTA bez auth świadomie.
+- `APP_VERSION` = `2026.12.1` w `server.ts` i `runtime/ble_bridge.py` (mDNS `version` /
+  `project_version`), package.json, metadata.json.
+- `README.md` i `CHANGELOG.md` (AGENTS.md zostaje lokalnie, poza repozytorium).
+
+### Security
+- **Usunięto `@google/genai` i flagę `MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API`** (szczątki
+  AI Studio; kod nigdy nie importował SDK). Usunięto też nieużywane `dotenv` i `jszip`.
+- **Audyt kodu: brak kluczy/tokenów w repo, brak ruchu wychodzącego** — jedyny zewnętrzny URL
+  to Google Fonts w `index.html` (ładowane przez przeglądarkę).
+- **`/update` (Web OTA) domyślnie zamyka się z 403**, gdy ani Panel auth, ani `OTA_PASSWORD`
+  nie są skonfigurowane (wcześniej: anonimowy zapis pliku i nadpisanie `/config/node.yaml`).
+- **Usunięto `app.set('trust proxy', 1)`** i kluczowanie prób logowania po `req.socket.remoteAddress`
+  — wcześniej `X-Forwarded-For` pozwalał obchodzić limit 10 nieudanych prób / 5 min.
+- **Limit varintów w Native API** — dekodowanie przez potęgowanie zamiast `<<`, odrzucenie
+  varintów >5 bajtów (wcześniej ujemna długość ramki mogła przesunąć parser w tył).
+- **Twarde limity pamięci**: ramka Native API ≤ 1 MiB, bufor ≤ 2 MiB, OTA ≤ 32 MiB,
+  timeout połączenia OTA 120 s (wcześniej nieograniczone `Buffer.concat`).
+- **`compose.yaml`: usunięto `SYS_ADMIN`** (zostaje `NET_ADMIN` + `NET_RAW`; SYS_ADMIN
+  potrzebny tylko przy `host_compile`).
+- **`API_ENCRYPTION_KEY` usunięty z entrypoint/compose** — tryb `virtual_proxy` nie obsługuje
+  Noise; pisanie sekcji `api.encryption` do node.yaml uniemożliwiało połączenie z HA.
+  Teraz jest tylko ostrzeżenie w logu, gdy taki klucz znajdzie się w YAML.
+
+### Changed
+- Workflow `build-docker-image.yml`: obraz `ghcr.io/<owner>/esphome-node-emulator` (było
+  `esphome-bt-proxy`), platformy `linux/amd64,linux/arm64` (usunięto arm/v7 — brak oficjalnych
+  obrazów node:22 dla tej architektury), cache GHA, trigger na tagi `20*`.
+- Dependencje: build-only (`vite`, `@vitejs/plugin-react`, `@tailwindcss/vite`) przeniesione
+  do `devDependencies`; runtime to `express`, `lucide-react`, `react`, `react-dom`.
+- `README.md` przepisany na polski (instrukcja, porty, tabela ENV, uwagi bezpieczeństwa).

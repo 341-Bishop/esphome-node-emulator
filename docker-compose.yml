@@ -1,0 +1,49 @@
+services:
+  esphome-node-emulator:
+    # Uniwersalny, raz zbudowany obraz (GHCR albo `docker load -i` z artefaktu workflow).
+    # Jednorazowy build z tego repozytorium: docker build -t esphome-node-emulator:2026.12.1 .
+    image: ${IMAGE_NAME:-ghcr.io/341-bishop/esphome-node-emulator:latest}
+    container_name: ${NODE_NAME:-esphome-bt-proxy}
+    restart: unless-stopped
+    # Sieć host umożliwia mDNS (_esphomelib._tcp) i bezpośrednie wykrycie w Home Assistant
+    network_mode: host
+    # Uprawnienia dla stosu Bluetooth HCI (BlueZ). SYS_ADMIN nie jest potrzebny w trybie
+    # virtual_proxy — dodaj go tylko, jeśli świadomie używasz ESPHOME_MODE=host_compile.
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    # Priorytet konfiguracji: zmienne ENV > lokalny /config/node.yaml > wartości domyślne.
+    # Jeśli zamontujesz własny folder ./config:/config z ręcznym plikiem node.yaml,
+    # możesz usunąć poniższe zmienne (zostaw tylko te, które chcesz nadpisać przez ENV).
+    environment:
+      - TZ=Europe/Warsaw
+      - NODE_NAME=bt-proxy-salon
+      - FRIENDLY_NAME=Bluetooth Proxy Salon
+      - NODE_IP=192.168.1.50
+      - BT_HCI_DEVICE=hci0
+      - BT_ADAPTER_MAC=
+      - API_PORT=6053
+      - OTA_PORT=3232
+      - OTA_PASSWORD=
+      - WEB_PORT=8080
+      # Opcjonalne logowanie do panelu webowego (aktywne tylko gdy podasz OBA pola: login i hasło)
+      - WEB_AUTH_USER=
+      - WEB_AUTH_PASSWORD=
+      # Web OTA bez logowania i bez hasła OTA jest domyślnie zablokowane (403)
+      - OTA_ALLOW_UNAUTHENTICATED=false
+      - BLE_ACTIVE_CONNECTIONS=5
+      - BLE_SCAN_ACTIVE=true
+      - LOG_LEVEL=INFO
+      - ESPHOME_MODE=virtual_proxy
+      - ENABLE_MDNS=true
+    volumes:
+      # Dostęp do systemowego D-Bus (BlueZ) i adapterów Bluetooth na hoście Linux.
+      # Jeśli mostek nie widzi adaptera, spróbuj /var/run/dbus:/var/run/dbus (bez :ro).
+      - /var/run/dbus:/var/run/dbus:ro
+      - /sys/class/bluetooth:/sys/class/bluetooth:ro
+      # Konfiguracja (node.yaml) i dane OTA zachowane między restartami
+      - ./config:/config
+      - ./data:/data
+    # Opcjonalnie: bezpośrednie przekazanie dongla USB
+    # devices:
+    #   - /dev/bus/usb:/dev/bus/usb
