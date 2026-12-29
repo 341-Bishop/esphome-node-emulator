@@ -27,6 +27,17 @@ wersjonowanie: `YYYY.M.P` (rok.miesiąc.patch).
   z D-Busa był nieczytelny — log podpowiada teraz `security_opt: ["apparmor=unconfined"]`
   (w `GUIDE.md` wiersz troubleshootingu). Usunięty też `DeprecationWarning` bleak
   (`adapter=` -> `bluez={"adapter": ...}`, z fallbackiem dla starszych wersji bleak).
+- **Kontener „unhealthy" mimo działającego panelu:** `HEALTHCHECK` czytał wyłącznie `PORT`
+  (=8080 z ENV obrazu), a panel słuchał na `WEB_PORT` (np. 8090) — healthcheck dostawał 404/ECONNREFUSED.
+  Teraz priorytet ma `WEB_PORT` (fallback: `PORT`, potem 8080).
+
+### Changed
+- **Tabela wykrytych urządzeń BLE (Bluetooth Proxy):** kolejność wierszy już nie „skacze" przy każdym
+  zdarzeniu SSE — domyślnie stabilne sortowanie po nazwie, a sortowanie włącza się kliknięciem nagłówka
+  kolumny (Urządzenie / MAC / Producent / RSSI / Pakiety / GATT, przełączanie asc/desc, strzałka).
+  Wcześniej auto-sort po RSSI przestawiał wiersze za każdą zmianą sygnału lub licznika pakietów.
+- **Favicon** z motywem Bluetooth (`public/favicon.svg`, run w kręgu na ciemnym tle) + `<link rel="icon">`
+  w `index.html`.
 
 ## [2026.12.2] — 2026-12-29
 

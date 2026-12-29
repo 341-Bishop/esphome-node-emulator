@@ -1,6 +1,11 @@
 import { useMemo, useState } from 'react';
-import { Check, Copy, RefreshCw, Search } from 'lucide-react';
-import type { NodeStatus } from '../types/esphome';
+import { ArrowDown, ArrowUp, ArrowUpDown, Check, Copy, RefreshCw, Search } from 'lucide-react';
+import type { BleDevice, NodeStatus } from '../types/esphome';
+
+type SortKey = 'name' | 'address' | 'manufacturerId' | 'rssi' | 'packets' | 'connected';
+type SortDir = 'asc' | 'desc';
+
+const TEXT_KEYS: SortKey[] = ['name', 'address', 'manufacturerId'];
 
 interface BluetoothProxyViewProps {
   status: NodeStatus;
@@ -24,23 +29,77 @@ export function BluetoothProxyView({
   const [query, setQuery] = useState('');
   const [onlyConnected, setOnlyConnected] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  // Sortowanie dopiero po kliknięciu nagłówka — bez automatycznego przestawiania wierszy,
+  // gdy zmienia się RSSI / licznik pakietów (wiersze wcześniej „skakały" przy każdym zdarzeniu SSE).
+  const [sortKey, setSortKey] = useState<SortKey>('name');
+  const [sortDir, setSortDir] = useState<SortDir>('asc');
+
+  const toggleSort = (key: SortKey) => {
+    if (key === sortKey) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      // tekstowe rosnąco, liczbowe/flagowe malejąco (najsilniejsze RSSI / najwięcej pakietów na górze)
+      setSortDir(TEXT_KEYS.includes(key) ? 'asc' : 'desc');
+    }
+  };
 
   const bt = status.bluetooth;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return bt.devices
-      .filter((d) => {
-        if (onlyConnected && !d.connected) return false;
-        if (!q) return true;
-        return (
-          d.name.toLowerCase().includes(q) ||
-          d.address.toLowerCase().includes(q) ||
-          d.manufacturerId.toLowerCase().includes(q)
-        );
-      })
-      .sort((a, b) => b.rssi - a.rssi);
-  }, [bt.devices, query, onlyConnected]);
+    const rows: BleDevice[] = bt.devices.filter((d) => {
+      if (onlyConnected && !d.connected) return false;
+      if (!q) return true;
+      return (
+        d.name.toLowerCase().includes(q) ||
+        d.address.toLowerCase().includes(q) ||
+        d.manufacturerId.toLowerCase().includes(q)
+      );
+    });
+    const dir = sortDir === 'asc' ? 1 : -1;
+    rows.sort((a, b) => {
+      let cmp = 0;
+      if (sortKey === 'rssi') cmp = a.rssi - b.rssi;
+      else if (sortKey === 'packets') cmp = a.packets - b.packets;
+      else if (sortKey === 'connected') cmp = Number(a.connected) - Number(b.connected);
+      else cmp = a[sortKey].localeCompare(b[sortKey], 'pl', { sensitivity: 'base' });
+      if (cmp === 0) cmp = a.address.localeCompare(b.address);
+      return cmp * dir;
+    });
+    return rows;
+  }, [bt.devices, query, onlyConnected, sortKey, sortDir]);
+
+  const SortHeader = ({
+    label,
+    sortField,
+    align = 'left',
+  }: {
+    label: string;
+    sortField: SortKey;
+    align?: 'left' | 'right';
+  }) => {
+    const active = sortKey === sortField;
+    const Icon = !active ? ArrowUpDown : sortDir === 'asc' ? ArrowUp : ArrowDown;
+    return (
+      <th
+        className={`py-3 ${align === 'right' ? 'px-4 text-right' : 'px-5 text-left'}`}
+        aria-sort={active ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+      >
+        <button
+          type="button"
+          onClick={() => toggleSort(sortField)}
+          className={`inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap hover:text-slate-900 ${
+            active ? 'text-slate-900' : 'text-slate-500'
+          } ${align === 'right' ? 'flex-row-reverse' : ''}`}
+          title={`Sortuj po: ${label}`}
+        >
+          <span>{label}</span>
+          <Icon className={`h-3.5 w-3.5 ${active ? 'text-sky-600' : 'text-slate-400'}`} />
+        </button>
+      </th>
+    );
+  };
 
   const handleCopy = async (key: string, text: string) => {
     try {
@@ -231,9 +290,14 @@ export function BluetoothProxyView({
       {/* Real BLE Devices Table */}
       <section className="bg-white border border-slate-200 rounded-lg">
         <div className="p-5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <h2 className="text-base font-semibold text-slate-900">
-            Wykryte Urządzenia BLE ({filtered.length})
-          </h2>
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              Wykryte Urządzenia BLE ({filtered.length})
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Domyślnie posortowane po nazwie; kolejność zmienisz, klikając nagłówek kolumny.
+            </p>
+          </div>
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
             <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
@@ -274,13 +338,13 @@ export function BluetoothProxyView({
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                <th className="py-3 px-5">Urządzenie</th>
-                <th className="py-3 px-4">Adres MAC</th>
-                <th className="py-3 px-4">Producent / UUID</th>
-                <th className="py-3 px-4 text-right">RSSI</th>
-                <th className="py-3 px-4 text-right">Pakiety</th>
-                <th className="py-3 px-5 text-right">GATT</th>
+              <tr className="border-b border-slate-200 bg-slate-50/70">
+                <SortHeader label="Urządzenie" sortField="name" />
+                <SortHeader label="Adres MAC" sortField="address" />
+                <SortHeader label="Producent / UUID" sortField="manufacturerId" />
+                <SortHeader label="RSSI" sortField="rssi" align="right" />
+                <SortHeader label="Pakiety" sortField="packets" align="right" />
+                <SortHeader label="GATT" sortField="connected" align="right" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
