@@ -47,17 +47,33 @@ else
   echo "[entrypoint] Wykryto istniejący /config/node.yaml — używam pliku użytkownika (zmienne ENV mają wyższy priorytet)"
 fi
 
-# 3. Wybór konkretnego dongla Bluetooth po adresie BT_ADAPTER_MAC
+# 3. Wybór konkretnego dongla Bluetooth po adresie BT_ADAPTER_MAC (konfiguracja po MAC)
+#    hciN może się zmieniać między restartami hosta, MAC nie — dlatego MAC jest nadrzędny.
 RESOLVED_HCI="${BT_HCI_DEVICE:-hci0}"
-if [ -n "${BT_ADAPTER_MAC:-}" ] && command -v hciconfig >/dev/null 2>&1; then
+if [ -n "${BT_ADAPTER_MAC:-}" ]; then
   TARGET_MAC="$(echo "${BT_ADAPTER_MAC}" | tr '[:lower:]' '[:upper:]')"
-  MATCHED_HCI="$(hciconfig -a 2>/dev/null | awk -v mac="${TARGET_MAC}" '
-    /^hci[0-9]+:/ { dev=$1; sub(":", "", dev) }
-    toupper($0) ~ mac { print dev; exit }
-  ' || true)"
+  MATCHED_HCI=""
+  # a) sysfs (starsze jądra mają /sys/class/bluetooth/hciN/address)
+  for d in /sys/class/bluetooth/hci*; do
+    [ -e "$d" ] || continue
+    MAC="$(cat "$d/address" 2>/dev/null | tr '[:lower:]' '[:upper:]' || true)"
+    if [ "$MAC" = "$TARGET_MAC" ]; then
+      MATCHED_HCI="$(basename "$d")"
+      break
+    fi
+  done
+  # b) hciconfig (nowsze jądra nie eksponują address w sysfs)
+  if [ -z "${MATCHED_HCI}" ] && command -v hciconfig >/dev/null 2>&1; then
+    MATCHED_HCI="$(hciconfig -a 2>/dev/null | awk -v mac="${TARGET_MAC}" '
+      /^hci[0-9]+:/ { dev=$1; sub(":", "", dev) }
+      toupper($0) ~ mac { print dev; exit }
+    ' || true)"
+  fi
   if [ -n "${MATCHED_HCI}" ]; then
     echo "[entrypoint] Dopasowano BT_ADAPTER_MAC=${TARGET_MAC} -> ${MATCHED_HCI}"
     RESOLVED_HCI="${MATCHED_HCI}"
+  else
+    echo "[entrypoint] UWAGA: nie znaleziono adaptera o MAC ${TARGET_MAC} — sprawdzę ponownie w serwerze"
   fi
 fi
 

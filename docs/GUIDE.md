@@ -114,7 +114,7 @@ istnieje, entrypoint generuje go z ENV przy pierwszym starcie. Pełna lista zmie
 |---------|-----------|-----------|
 | `NODE_NAME` / `FRIENDLY_NAME` | `esphome-bt-proxy` / `ESPHome Bluetooth Proxy` | nazwa węzła w HA / mDNS |
 | `NODE_IP` | auto (pierwsze nie-loopback IPv4) | adres ogłaszany w mDNS |
-| `BT_HCI_DEVICE` / `BT_ADAPTER_MAC` | `hci0` / — | wybór adaptera (MAC dongla wygrywa) |
+| `BT_ADAPTER_MAC` / `BT_HCI_DEVICE` | — / `hci0` | wybór adaptera: **MAC jest nadrzędny** (hciN wyliczany z MAC); `BT_HCI_DEVICE` tylko fallback |
 | `API_PORT` / `OTA_PORT` / `WEB_PORT` | `6053` / `3232` / `8080` | porty |
 | `WEB_AUTH_USER` / `WEB_AUTH_PASSWORD` | puste | logowanie panelu (oba pola razem) |
 | `OTA_PASSWORD` | puste | hasło Web OTA |
@@ -130,7 +130,8 @@ istnieje, entrypoint generuje go z ENV przy pierwszym starcie. Pełna lista zmie
 |-------|--------------|
 | Kontener restartuje się w pętli, log: `EADDRINUSE ... 8080` | port panelu zajęty na hoście (przy `network_mode: host` port kontenera = port hosta). Ustaw `WEB_PORT=8088` (albo inny wolny) w `environment` |
 | Log: `Brak fizycznego adaptera Bluetooth (hci0)` | czy `/sys/class/bluetooth/hci0` istnieje na hoście; **czy w `volumes` są oba montaże** `/var/run/dbus:/var/run/dbus:ro` i `/sys/class/bluetooth:/sys/class/bluetooth:ro`; czy adapter nie jest zablokowany (`rfkill list`) |
-| Kilka adapterów, zły wybrany | ustaw `BT_ADAPTER_MAC=AA:BB:CC:DD:EE:FF` (MAC dongla) — entrypoint sam znajdzie `hciN` |
+| Kilka adapterów, zły wybrany | ustaw `BT_ADAPTER_MAC=AA:BB:CC:DD:EE:FF` (MAC dongla; skopiuj z panelu) — `hciN` jest wyliczany z MAC, `BT_HCI_DEVICE` to tylko fallback |
+| Panel pokazuje `MAC: —` przy adapterze | jądro nie eksponuje `/sys/class/bluetooth/hciN/address` i `hciconfig` nie odpowiedział (sprawdź, czy w kontenerze działa `hciconfig -a`; obraz zawiera bluez) |
 | Log `Błąd inicjalizacji skanera BlueZ ... Permission denied` | montaż `/var/run/dbus:/var/run/dbus:ro` bywa niewystarczający na niektórych hostach — zmień na `:rw` (lub `:ro` na samym sockecie) |
 | HA nie widzi węzła po mDNS | `network_mode: host` obowiązkowo; sprawdź `avahi-browse -rt _esphomelib._tcp`; w ostateczności dodaj integrację ręcznie po IP:6053 |
 | HA łączy się, po czym rozłącza | w `node.yaml` jest `api: encryption:` — usuń klucz (tryb `virtual_proxy` nie szyfruje) |

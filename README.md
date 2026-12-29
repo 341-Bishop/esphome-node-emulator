@@ -59,7 +59,7 @@ w [.env.example](.env.example). Najważniejsze:
 | Zmienna | Domyślnie | Opis |
 |---------|-----------|------|
 | `NODE_NAME` / `FRIENDLY_NAME` | `esphome-bt-proxy` / `ESPHome Bluetooth Proxy` | tożsamość węzła |
-| `BT_HCI_DEVICE` / `BT_ADAPTER_MAC` | `hci0` / — | wybór adaptera (HCI lub MAC dongla) |
+| `BT_ADAPTER_MAC` / `BT_HCI_DEVICE` | — / `hci0` | wybór adaptera — **MAC nadrzędny**, `hciN` wyliczany z MAC; `BT_HCI_DEVICE` to fallback |
 | `API_PORT` / `OTA_PORT` / `WEB_PORT` | `6053` / `3232` / `8080` | porty |
 | `OTA_PASSWORD` | puste | hasło dla `/update` i OTA (opcjonalne) |
 | `WEB_AUTH_USER` / `WEB_AUTH_PASSWORD` | puste | logowanie do panelu (oba pola wymagane) |

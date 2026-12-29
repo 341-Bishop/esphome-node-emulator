@@ -57,6 +57,7 @@ export interface NodeStatus {
   nodeIp: string;
   timezone: string;
   uptimeSeconds: number;
+  startedAt?: string;
   configPath: string;
   yamlFilePresent: boolean;
   configSources: Record<string, ConfigSource>;
@@ -77,6 +78,7 @@ export interface NodeStatus {
   bluetooth: {
     hciDevice: string;
     adapterMac: string;
+    configuredAdapterMac?: string;
     hardwareDetected: boolean;
     scannerRunning: boolean;
     scanActive: boolean;

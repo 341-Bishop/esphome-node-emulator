@@ -33,7 +33,7 @@ export function NodePanelView({ status, onNavigate }: NodePanelViewProps) {
     },
     {
       name: 'Bluetooth Proxy v2 (BlueZ)',
-      endpoint: `${status.bluetooth.hciDevice} · ${status.bluetooth.adapterMac}`,
+      endpoint: `${status.bluetooth.hciDevice} · ${status.bluetooth.adapterMac || 'MAC nieznany'}`,
       state: status.bluetooth.hardwareDetected
         ? status.bluetooth.scannerRunning
           ? 'Aktywny'
@@ -134,12 +134,12 @@ export function NodePanelView({ status, onNavigate }: NodePanelViewProps) {
       {/* 4-column Real Metrics Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-lg p-5">
-          <div className="text-xs font-medium text-slate-500">Czas Pracy Węzła</div>
+          <div className="text-xs font-medium text-slate-500">Czas pracy węzła (od startu kontenera)</div>
           <div className="mt-2 text-xl font-semibold font-mono tabular-nums text-slate-900">
             {formatDuration(status.uptimeSeconds)}
           </div>
           <div className="mt-1.5 text-xs text-slate-500">
-            Host: <span className="font-mono tabular-nums">{formatDuration(status.host.hostUptimeSeconds)}</span>
+            Host (serwer): <span className="font-mono tabular-nums">{formatDuration(status.host.hostUptimeSeconds)}</span>
           </div>
         </div>
 

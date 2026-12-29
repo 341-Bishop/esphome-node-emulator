@@ -62,7 +62,7 @@ export function BluetoothProxyView({
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 font-mono tabular-nums">
             <span>Aktywny interfejs: {bt.hciDevice}</span>
             <span aria-hidden="true">·</span>
-            <span>MAC: {bt.adapterMac}</span>
+            <span>MAC: {bt.adapterMac || '—'}</span>
             <span aria-hidden="true">·</span>
             <span>Odebrane ramki: {bt.packetsTotal}</span>
             <span aria-hidden="true">·</span>
@@ -101,7 +101,7 @@ export function BluetoothProxyView({
             Wykryte Dongle Bluetooth na Hoście (<span className="font-mono text-sm">/sys/class/bluetooth</span>)
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Skopiuj adres MAC wybranego adaptera, aby przypisać go na stałe w <span className="font-mono">BT_ADAPTER_MAC</span> w pliku <span className="font-mono">docker-compose.yml</span>.
+            Konfiguracja adaptera jest po adresie MAC: skopiuj go i ustaw jako <span className="font-mono">BT_ADAPTER_MAC</span> w <span className="font-mono">docker-compose.yml</span>. Interfejs <span className="font-mono">hciN</span> jest tylko informacyjny (może się zmienić po restarcie hosta), a <span className="font-mono">BT_HCI_DEVICE</span> działa jako fallback, gdy MAC nie jest podany.
           </p>
         </div>
 

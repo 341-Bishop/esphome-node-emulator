@@ -5,6 +5,25 @@ Wszystkie istotne zmiany w tym projekcie będą udokumentowane w tym pliku.
 Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/),
 wersjonowanie: `YYYY.M.P` (rok.miesiąc.patch).
 
+## [2026.12.3] — 2026-12-29
+
+### Fixed
+- **Kursor na klikalnych elementach:** Tailwind v4 (preflight) ustawia `button` na `cursor: default` —
+  w `index.css` przywrócona rączka dla `button:not(:disabled)`, `[role=button]`, `summary`, `label[for]`,
+  `select`; dla `disabled`/`aria-disabled` — `not-allowed`.
+- **Konfiguracja adaptera tylko po MAC (nadrzędna):** `BT_ADAPTER_MAC` wybiera dongle niezależnie od
+  `hciN` (interfejs wyliczany z MAC: sysfs -> `hciconfig` -> `bluetoothctl`, w entrypoint i w serwerze);
+  `BT_HCI_DEVICE` to wyłącznie fallback, gdy MAC nie jest ustawiony (panel pokazuje `hciN` informacyjnie).
+  `POST /api/ble/rescan` restartuje mostek, jeśli adapter pojawi się po starcie.
+- **Zły/zmyślony MAC w panelu:** usunięto syntetyczny pseudo-MAC (`02:…` z hasha `NODE_NAME`), który
+  pojawiał się, gdy `/sys/class/bluetooth/hciN/address` nie istnieje (nowsze jądra go nie eksponują).
+  MAC jest teraz realny — z `hciconfig` (`BD Address`) / `bluetoothctl list`; gdy nieustalony, panel
+  pokazuje `—`, a nie wymyślony adres (można wtedy skopiować właściwy MAC z tabeli adapterów).
+- **Uptime w Home Assistant:** stan sensorów (`node_uptime`, `host_free_ram`) jest teraz wysyłany
+  cyklicznie co 10 s do subskrybentów Native API (wcześniej tylko raz — przy subskrypcji — więc encja
+  w HA stała w miejscu). Panel: etykieta „Czas pracy węzła (od startu kontenera)" + osobno
+  „Host (serwer)" (uptime hosta, `os.uptime()`).
+
 ## [2026.12.2] — 2026-12-29
 
 ### Fixed

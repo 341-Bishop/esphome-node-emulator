@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -9,7 +9,7 @@ import readline from 'node:readline';
 import express from 'express';
 
 // Wersja projektu (YYYY.M.P) — spójna z package.json / CHANGELOG.md
-const APP_VERSION = '2026.12.2';
+const APP_VERSION = '2026.12.3';
 // Twarde limity ramek — chronią przed pamięciowym DoS od klienta LAN
 const MAX_NATIVE_API_FRAME = 1024 * 1024;
 const MAX_NATIVE_API_BUFFER = 2 * 1024 * 1024;
@@ -194,6 +194,35 @@ export interface BluetoothAdapterInfo {
   type: string;
 }
 
+/**
+ * Adres MAC adaptera. Od nowszych jąder sysfs /sys/class/bluetooth/hciN/address
+ * nie istnieje — wtedy pytamy BlueZ (hciconfig, awaryjnie bluetoothctl).
+ * Zwraca pusty string, gdy MAC nie da się ustalić (NIGDY nie wymyślamy adresu).
+ */
+function readAdapterMac(hci: string, sysfsBase: string): string {
+  try {
+    const fromSysfs = fs.readFileSync(path.join(sysfsBase, 'address'), 'utf8').trim().toUpperCase();
+    if (/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(fromSysfs)) return fromSysfs;
+  } catch {
+    // brak pliku w nowszych jądrach — schodzimy do hciconfig
+  }
+  try {
+    const res = spawnSync('hciconfig', [hci, 'a'], { encoding: 'utf8', timeout: 4000 });
+    const m = (res.stdout || '').match(/BD Address:\s*([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})/);
+    if (m) return m[1].toUpperCase();
+  } catch {
+    // brak hciconfig / brak dostępu do gniazda HCI
+  }
+  try {
+    const res = spawnSync('bluetoothctl', ['list'], { encoding: 'utf8', timeout: 4000 });
+    const macs = Array.from((res.stdout || '').matchAll(/Controller\s+([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})/g)).map((m) => m[1].toUpperCase());
+    if (macs.length === 1) return macs[0];
+  } catch {
+    // brak bluetoothctl
+  }
+  return '';
+}
+
 function detectBluetoothAdapters(): BluetoothAdapterInfo[] {
   const btDir = '/sys/class/bluetooth';
   if (!fs.existsSync(btDir)) return [];
@@ -210,11 +239,7 @@ function detectBluetoothAdapters(): BluetoothAdapterInfo[] {
       let driver = '';
       let product = '';
 
-      try {
-        mac = fs.readFileSync(path.join(base, 'address'), 'utf8').trim().toUpperCase();
-      } catch {
-        mac = '';
-      }
+      mac = readAdapterMac(hci, base);
       try {
         const rawType = fs.readFileSync(path.join(base, 'type'), 'utf8').trim();
         if (rawType) type = rawType;
@@ -366,6 +391,7 @@ class EspHomeNodeRuntime {
   timezone = process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   hciDevice = 'hci0';
   adapterMac = '';
+  configuredAdapterMac = '';
   apiPort = 6053;
   otaPort = 3232;
   otaPassword = '';
@@ -398,6 +424,7 @@ class EspHomeNodeRuntime {
   sseClients = new Set<express.Response>();
   apiClients = new Set<net.Socket>();
   bleApiSubscribers = new Set<net.Socket>();
+  stateSubscribers = new Set<net.Socket>();
   bleBridgeProc: ChildProcessWithoutNullStreams | null = null;
 
   constructor(readonly webAuth: OptionalWebAuth) {
@@ -478,7 +505,8 @@ class EspHomeNodeRuntime {
     this.friendlyName = pickString('friendlyName', 'FRIENDLY_NAME', yamlCfg.friendlyName, 'ESPHome Bluetooth Proxy', preferYamlOverEnvForIdentity);
     this.nodeIp = pickString('nodeIp', 'NODE_IP', undefined, detectHostIpv4());
     this.hciDevice = pickString('hciDevice', 'RESOLVED_HCI', envNonEmpty('BT_HCI_DEVICE'), 'hci0');
-    this.adapterMac = (envNonEmpty('BT_ADAPTER_MAC') || '').toUpperCase();
+    this.configuredAdapterMac = (envNonEmpty('BT_ADAPTER_MAC') || '').toUpperCase();
+    this.configSources.adapterMac = this.configuredAdapterMac ? 'env' : 'default';
     this.apiPort = pickNumber('apiPort', 'API_PORT', yamlCfg.apiPort, 6053);
     this.otaPort = pickNumber('otaPort', 'OTA_PORT', yamlCfg.otaPort, 3232);
     this.otaPassword = pickString('otaPassword', 'OTA_PASSWORD', yamlCfg.otaPassword, '');
@@ -517,20 +545,44 @@ class EspHomeNodeRuntime {
 
   inspectHardware() {
     this.bleAdapters = detectBluetoothAdapters();
-    if (this.adapterMac) {
-      const match = this.bleAdapters.find((a) => a.mac === this.adapterMac);
-      if (match) this.hciDevice = match.hci;
+    let selected: BluetoothAdapterInfo | undefined;
+
+    if (this.configuredAdapterMac) {
+      // Konfiguracja po MAC jest nadrzędna — hciN może się zmieniać między restartami hosta
+      selected = this.bleAdapters.find((a) => a.mac === this.configuredAdapterMac);
+      if (selected) {
+        if (this.hciDevice !== selected.hci) {
+          this.emitLog(
+            'I',
+            'bluetooth_proxy',
+            `BT_ADAPTER_MAC=${this.configuredAdapterMac} -> interfejs ${selected.hci}`
+          );
+        }
+        this.hciDevice = selected.hci;
+      } else {
+        const found = this.bleAdapters.map((a) => `${a.hci}:${a.mac || '?'}`).join(', ') || 'brak adapterów';
+        this.emitLog(
+          'W',
+          'bluetooth_proxy',
+          `BT_ADAPTER_MAC=${this.configuredAdapterMac} nie pasuje do żadnego adaptera (${found})`
+        );
+      }
+    } else {
+      selected = this.bleAdapters.find((a) => a.hci === this.hciDevice);
+      if (!selected && this.bleAdapters.length > 0) {
+        selected = this.bleAdapters[0];
+        this.hciDevice = selected.hci;
+        this.emitLog(
+          'W',
+          'bluetooth_proxy',
+          `Brak adaptera ${this.hciDevice} — wybrano ${selected.hci}. Zalecane: ustaw BT_ADAPTER_MAC (MAC nie zmienia się jak hciN).`
+        );
+      }
     }
-    const activeAdapter = this.bleAdapters.find((a) => a.hci === this.hciDevice);
-    this.bleHardwareDetected = Boolean(activeAdapter);
-    if (activeAdapter?.mac) {
-      this.adapterMac = activeAdapter.mac;
-    } else if (!this.adapterMac) {
-      const digest = crypto.createHash('sha256').update(this.nodeName).digest();
-      this.adapterMac = [0x02, digest[0], digest[1], digest[2], digest[3], digest[4]]
-        .map((b) => b.toString(16).padStart(2, '0').toUpperCase())
-        .join(':');
-    }
+
+    this.bleHardwareDetected = Boolean(selected);
+    // Realny MAC wybranego adaptera; nigdy nie wymyślamy adresu (brak = pusty string)
+    this.adapterMac = selected?.mac || this.configuredAdapterMac || '';
   }
 
   emitLog(level: LogLevel, tag: string, message: string) {
@@ -574,11 +626,10 @@ class EspHomeNodeRuntime {
 
     if (!this.bleHardwareDetected) {
       this.bleBridgeActive = false;
-      this.emitLog(
-        'W',
-        'bluetooth_proxy',
-        `Brak fizycznego adaptera Bluetooth (${this.hciDevice}) na tym hoście — zamontuj /var/run/dbus i /sys/class/bluetooth w Dockerze`
-      );
+      const reason = this.configuredAdapterMac
+        ? `BT_ADAPTER_MAC=${this.configuredAdapterMac} nie pasuje do żadnego adaptera na hoście`
+        : `Brak fizycznego adaptera Bluetooth (${this.hciDevice}) na tym hoście — zamontuj /var/run/dbus i /sys/class/bluetooth w Dockerze`;
+      this.emitLog('W', 'bluetooth_proxy', reason);
       return;
     }
 
@@ -769,6 +820,7 @@ class EspHomeNodeRuntime {
       socket.on('close', () => {
         this.apiClients.delete(socket);
         this.bleApiSubscribers.delete(socket);
+        this.stateSubscribers.delete(socket);
         this.emitLog('I', 'api', `Rozłączono klienta Native API ${peer}`);
         this.broadcastSse('status', this.getStatusSnapshot());
       });
@@ -776,6 +828,7 @@ class EspHomeNodeRuntime {
       socket.on('error', () => {
         this.apiClients.delete(socket);
         this.bleApiSubscribers.delete(socket);
+        this.stateSubscribers.delete(socket);
       });
     });
 
@@ -840,10 +893,8 @@ class EspHomeNodeRuntime {
       socket.write(esphomeFrame(16, ramSensor));
       socket.write(esphomeFrame(19, Buffer.alloc(0)));
     } else if (msgType === 20) {
-      const uptimeSec = Math.floor((Date.now() - this.startedAtMs) / 1000);
-      const freeRamMb = Math.round(os.freemem() / (1024 * 1024));
-      socket.write(esphomeFrame(25, Buffer.concat([pbVarint(1, 2001), pbFloat(2, uptimeSec)])));
-      socket.write(esphomeFrame(25, Buffer.concat([pbVarint(1, 2002), pbFloat(2, freeRamMb)])));
+      this.stateSubscribers.add(socket);
+      this.pushSensorStates(socket);
     } else if (msgType === 66) {
       this.bleApiSubscribers.add(socket);
       const connectedCount = Array.from(this.bleDevices.values()).filter((d) => d.connected).length;
@@ -853,6 +904,31 @@ class EspHomeNodeRuntime {
       );
       this.emitLog('I', 'bluetooth_proxy', `Klient ${peer} zasubskrybował reklamy Bluetooth Proxy`);
     }
+  }
+
+  private pushSensorStates(socket: net.Socket) {
+    const uptimeSec = Math.floor((Date.now() - this.startedAtMs) / 1000);
+    const freeRamMb = Math.round(os.freemem() / (1024 * 1024));
+    try {
+      socket.write(esphomeFrame(25, Buffer.concat([pbVarint(1, 2001), pbFloat(2, uptimeSec)])));
+      socket.write(esphomeFrame(25, Buffer.concat([pbVarint(1, 2002), pbFloat(2, freeRamMb)])));
+    } catch {
+      this.stateSubscribers.delete(socket);
+    }
+  }
+
+  // Stan sensorów (uptime, wolny RAM) wysyłany cyklicznie subskrybentom — HA widzi aktualny czas pracy
+  startStateBroadcast() {
+    const timer = setInterval(() => {
+      for (const socket of this.stateSubscribers) {
+        if (socket.destroyed) {
+          this.stateSubscribers.delete(socket);
+          continue;
+        }
+        this.pushSensorStates(socket);
+      }
+    }, 10_000);
+    timer.unref?.();
   }
 
   // -------------------------------------------------------------------------
@@ -1014,6 +1090,7 @@ class EspHomeNodeRuntime {
       nodeIp: this.nodeIp,
       timezone: this.timezone,
       uptimeSeconds,
+      startedAt: new Date(this.startedAtMs).toISOString(),
       configPath: this.configPath,
       yamlFilePresent: this.yamlFilePresent,
       configSources: this.configSources,
@@ -1034,6 +1111,7 @@ class EspHomeNodeRuntime {
       bluetooth: {
         hciDevice: this.hciDevice,
         adapterMac: this.adapterMac,
+        configuredAdapterMac: this.configuredAdapterMac,
         hardwareDetected: this.bleHardwareDetected,
         scannerRunning: this.bleBridgeActive && this.bleScanActive,
         scanActive: this.bleScanActive,
@@ -1219,6 +1297,9 @@ async function startServer() {
   app.post('/api/ble/rescan', requireWebAuth, (_req, res) => {
     node.bleDevices.clear();
     node.inspectHardware();
+    if (node.bleHardwareDetected && !node.bleBridgeActive) {
+      node.startBlueZBridge();
+    }
     node.emitLog('I', 'bluetooth_proxy', `Odświeżono listę adapterów Bluetooth i wyczyszczono bufor BLE`);
     node.broadcastSse('ble', []);
     node.broadcastSse('status', node.getStatusSnapshot());
@@ -1249,6 +1330,7 @@ async function startServer() {
 
   node.startNativeApiServer();
   node.startNativeOtaServer();
+  node.startStateBroadcast();
   node.startBlueZBridge();
 
   if (!isProd) {
