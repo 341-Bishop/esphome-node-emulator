@@ -98,9 +98,7 @@ export DATA_DIR="/data"
 export NODE_ENV="${NODE_ENV:-production}"
 if [ -f /app/server.js ]; then
   exec node /app/server.js
-elif [ -x /app/node_modules/.bin/tsx ]; then
-  exec /app/node_modules/.bin/tsx /app/server.ts
 else
-  echo "[entrypoint] Brak /app/server.js i tsx — obraz zbudowany niepoprawnie" >&2
+  echo "[entrypoint] Brak /app/server.js — obraz zbudowany niepoprawnie" >&2
   exit 1
 fi

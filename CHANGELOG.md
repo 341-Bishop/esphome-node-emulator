@@ -5,6 +5,19 @@ Wszystkie istotne zmiany w tym projekcie będą udokumentowane w tym pliku.
 Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/),
 wersjonowanie: `YYYY.M.P` (rok.miesiąc.patch).
 
+## [2026.12.6] — 2026-12-30
+
+### Changed
+- **Odchudzenie obrazu (564 → ~465 MB rozpakowany, pobranie ~-20 MB)** — bez zmian w działaniu:
+  - `react`, `react-dom`, `lucide-react` (i `express`) przeniesione do `devDependencies` — frontend
+    jest już zbundlowany w `dist/`, a `express` wbudowany w `server.js` (esbuild z bannerem
+    `createRequire` dla dynamicznych require z CJS; `vite` zostaje external dla trybu dev);
+  - w runtime **zero `node_modules` i zero `npm ci`** — `/app` schudło z 57 MB do ~1,6 MB;
+  - z venva usunięte `pip`, `setuptools`, `pkg_resources` (35 → ~10 MB);
+  - z obrazu usunięte `npm`/`npx`/`corepack`/`yarn`, `/usr/share/doc|man|locale|info`, pakiet
+    `dbus` (bleak rozmawia z socketem hosta przez dbus-fast); entrypoint uruchamia wyłącznie
+    `node /app/server.js` (fallback tsx usunięty — prod nie ma tsx).
+
 ## [2026.12.5] — 2026-12-30
 
 ### Fixed

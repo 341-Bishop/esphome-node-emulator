@@ -9,7 +9,7 @@ import readline from 'node:readline';
 import express from 'express';
 
 // Wersja projektu (YYYY.M.P) — spójna z package.json / CHANGELOG.md
-const APP_VERSION = '2026.12.5';
+const APP_VERSION = '2026.12.6';
 // Twarde limity ramek — chronią przed pamięciowym DoS od klienta LAN
 const MAX_NATIVE_API_FRAME = 1024 * 1024;
 const MAX_NATIVE_API_BUFFER = 2 * 1024 * 1024;

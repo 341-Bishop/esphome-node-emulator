@@ -31,7 +31,7 @@ except Exception:
     ZEROCONF_OK = False
 
 # Wersja projektu (YYYY.M.P) — spójna z server.ts / package.json / CHANGELOG.md
-APP_VERSION = "2026.12.5"
+APP_VERSION = "2026.12.6"
 
 BLE_BASE_SUFFIX = "-0000-1000-8000-00805f9b34fb"
 
