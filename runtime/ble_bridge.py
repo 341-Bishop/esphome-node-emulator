@@ -230,8 +230,9 @@ class BlueZBridge:
             return None
 
     def _make_scanner(self, on_detect: Any) -> Any:
-        mode = "active" if self.scan_mode_active else "passive"
-        kwargs: dict[str, Any] = {"detection_callback": on_detect, "scanning_mode": mode}
+        # Tryb PASYWNY (HA często go żąda) w bleak/BlueZ wymaga or_patterns (monitor bez wzorca
+        # nie pojedzie), więc zawsze skanujemy aktywnie — HA dostaje w stanie tryb, o który prosił.
+        kwargs: dict[str, Any] = {"detection_callback": on_detect, "scanning_mode": "active"}
         try:
             return BleakScanner(bluez={"adapter": self.hci}, **kwargs)
         except TypeError:
@@ -273,7 +274,7 @@ class BlueZBridge:
             await self.scanner.start()
             self.scanner_running = True
             emit("ble_ready", {"hci": self.hci, "active": True})
-            emit("log", {"level": "I", "tag": "bluetooth_proxy", "message": f"Aktywny skaner BlueZ uruchomiony na {self.hci} ({'ACTIVE' if self.scan_mode_active else 'PASSIVE'})"})
+            emit("log", {"level": "I", "tag": "bluetooth_proxy", "message": f"Aktywny skaner BlueZ uruchomiony na {self.hci} (skan aktywny)"})
         except Exception as exc:
             self.scanner_running = False
             emit("ble_ready", {"hci": self.hci, "active": False, "error": str(exc)})
@@ -331,7 +332,7 @@ class BlueZBridge:
                 emit("log", {"level": "I", "tag": "bluetooth_proxy", "message": f"Skanowanie BLE -> {'ON' if self.scan_active else 'OFF'}"})
             elif action == "set_scan_mode":
                 self.scan_mode_active = bool(cmd.get("active", True))
-                await self.restart_scanner()
+                emit("log", {"level": "I", "tag": "bluetooth_proxy", "message": f"Tryb skanowania BLE -> {'ACTIVE' if self.scan_mode_active else 'PASSIVE (wykonywany skanem aktywnym)'}"})
             elif action == "gatt_connect":
                 await self._gatt_connect(cmd)
             elif action == "gatt_disconnect":

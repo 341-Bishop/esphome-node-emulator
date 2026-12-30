@@ -30,6 +30,9 @@ wersjonowanie: `YYYY.M.P` (rok.miesiąc.patch).
   stąd HA proponował (i tworzył) obszar „ESPHome Docker" i ignorował wpisywaną nazwę.
   Teraz obszar jest opcjonalny: `SUGGESTED_AREA` (puste = brak propozycji).
 - Panel GATT: „Połącz GATT" działa także gdy skaner pracuje (mostek pauzuje skan na czas łączenia).
+- Tryb PASYWNY żądany przez HA (`BluetoothScannerSetModeRequest`): bleak/BlueZ nie umie skanu
+  pasywnego bez `or_patterns`, więc skanujemy zawsze aktywnie, a HA dostaje w stanie tryb, o który
+  prosiło (koniec z błędem „passive scanning mode requires bluez or_patterns").
 
 ### Changed
 - Panel: wiersz konfiguracji „Obszar HA (SUGGESTED_AREA)"; podpowiedź przy przycisku GATT,
