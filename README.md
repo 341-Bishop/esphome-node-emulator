@@ -12,7 +12,8 @@ rozwiązywaniem problemów): [docs/GUIDE.md](docs/GUIDE.md).
 ## Jak to działa
 
 - `server.ts` — serwer Express + wirtualny węzeł ESPHome: protokół Native API (VarUint + Protobuf,
-  bez szyfrowania), serwer OTA (3232), panel webowy (SSE na żywo), opcjonalne logowanie i hasło OTA.
+  bez szyfrowania; w tym `bluetooth_proxy` v3: surowe reklamy, stan skanera, GATT relay), serwer OTA (3232),
+  panel webowy (SSE na żywo), opcjonalne logowanie i hasło OTA.
 - `runtime/ble_bridge.py` — proces Pythona (bleak + zeroconf): skanuje prawdziwe reklamy BLE na
   wskazanym adapterze HCI, obsługuje GATT connect/disconnect, rejestruje mDNS `_esphomelib._tcp.local.`.
 - `runtime/entrypoint.sh` — generuje `/config/node.yaml` z ENV (jeśli pliku nie ma), wybiera adapter

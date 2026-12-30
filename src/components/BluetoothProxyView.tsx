@@ -380,6 +380,7 @@ export function BluetoothProxyView({
                         <button
                           type="button"
                           onClick={() => onToggleGatt(dev.address, !dev.connected)}
+                          title="Ręczny test GATT (diagnostyka). Home Assistant łączy się przez protokół Native API."
                           className={`px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 ${
                             dev.connected
                               ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'

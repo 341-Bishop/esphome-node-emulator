@@ -58,6 +58,7 @@ export interface NodeStatus {
   timezone: string;
   uptimeSeconds: number;
   startedAt?: string;
+  suggestedArea?: string;
   configPath: string;
   yamlFilePresent: boolean;
   configSources: Record<string, ConfigSource>;

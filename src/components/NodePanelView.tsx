@@ -55,7 +55,7 @@ export function NodePanelView({ status, onNavigate }: NodePanelViewProps) {
     },
     {
       name: 'Panel Systemowy i Web OTA',
-      endpoint: `HTTP ${status.nodeIp}:${status.ports.web}`,
+      endpoint: `${status.nodeIp}:${status.ports.web}`,
       state: status.services.webAuthEnabled ? 'Chroniony hasłem' : 'Otwarty (LAN)',
       ok: true,
       detail: status.services.webAuthEnabled
@@ -91,6 +91,11 @@ export function NodePanelView({ status, onNavigate }: NodePanelViewProps) {
       label: 'Adres IP (NODE_IP) i Strefa (TZ)',
       value: `${status.nodeIp} · ${status.timezone}`,
       source: sourceLabel(status.configSources.nodeIp),
+    },
+    {
+      label: 'Obszar HA (SUGGESTED_AREA)',
+      value: status.suggestedArea || '— (brak; HA nie zaproponuje obszaru)',
+      source: sourceLabel(status.configSources.suggestedArea),
     },
     {
       label: 'Hostname i System',

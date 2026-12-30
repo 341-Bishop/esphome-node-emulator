@@ -5,6 +5,36 @@ Wszystkie istotne zmiany w tym projekcie będą udokumentowane w tym pliku.
 Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/),
 wersjonowanie: `YYYY.M.P` (rok.miesiąc.patch).
 
+## [2026.12.5] — 2026-12-30
+
+### Fixed
+- **Home Assistant w końcu korzysta z proxy (protokół Native API bluetooth_proxy doprowadzony do stanu
+  zgodnego z `api.proto`):**
+  - reklamy idą teraz jako `BluetoothLERawAdvertisementsResponse` (93) z surowymi danymi AD
+    (flags/nazwa/UUID/manufacturer/service data rekonstruowane w mostku) — poprzednio wysyłaliśmy
+    przestarzały `BluetoothLEAdvertisementResponse` (67), którego dzisiejszy HA (bleak_esphome) nie używa;
+  - po subskrypcji (66) natychmiast wysyłamy `BluetoothScannerStateResponse` (126, stan RUNNING + tryb) —
+    bez tego HA ponawiał subskrypcję co minutę („No scanner state received…") i nie uznawał skanera;
+    obsłużony też `BluetoothScannerSetModeRequest` (127, aktywny/pasywny);
+  - `SubscribeBluetoothConnectionsFreeRequest` (80) → `BluetoothConnectionsFreeResponse` (81)
+    (wcześniej wysyłaliśmy przypadkową ramkę 77 na subskrypcję reklam);
+  - **GATT przez proxy**: connect/disconnect (68→69), get services (70→71+72), read (73→74),
+    write (75→83), read/write descriptor (76/77), notify (78→84 + dane 79), clear cache (88),
+    błędy (82) — obsługiwane w mostku przez bleak (pauza skanowania na czas łączenia, bo BlueZ
+    zwraca wtedy `InProgress`);
+  - `bluetooth_proxy_feature_flags` = 115 (PASSIVE_SCAN | ACTIVE_CONNECTIONS | CACHE_CLEARING |
+    RAW_ADVERTISEMENTS | STATE_AND_MODE) — bez PAIRING/REMOTE_CACHING, których nie realizujemy.
+- **DeviceInfoResponse z poprawną numeracją pól:** `friendly_name` (13), `manufacturer` (12),
+  `project_name/project_version` (8/9), `webserver_port` (10), `bluetooth_mac_address` (18).
+  Wcześniej pola były przesunięte, a `pbString(16, 'ESPHome Docker')` trafiał w `suggested_area` —
+  stąd HA proponował (i tworzył) obszar „ESPHome Docker" i ignorował wpisywaną nazwę.
+  Teraz obszar jest opcjonalny: `SUGGESTED_AREA` (puste = brak propozycji).
+- Panel GATT: „Połącz GATT" działa także gdy skaner pracuje (mostek pauzuje skan na czas łączenia).
+
+### Changed
+- Panel: wiersz konfiguracji „Obszar HA (SUGGESTED_AREA)"; podpowiedź przy przycisku GATT,
+  że to ręczny test (HA łączy się przez protokół Native API).
+
 ## [2026.12.4] — 2026-12-30
 
 ### Added

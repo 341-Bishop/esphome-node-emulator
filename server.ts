@@ -9,7 +9,7 @@ import readline from 'node:readline';
 import express from 'express';
 
 // Wersja projektu (YYYY.M.P) — spójna z package.json / CHANGELOG.md
-const APP_VERSION = '2026.12.4';
+const APP_VERSION = '2026.12.5';
 // Twarde limity ramek — chronią przed pamięciowym DoS od klienta LAN
 const MAX_NATIVE_API_FRAME = 1024 * 1024;
 const MAX_NATIVE_API_BUFFER = 2 * 1024 * 1024;
@@ -72,6 +72,100 @@ function esphomeFrame(msgType: number, payload: Buffer): Buffer {
     encodeVaruint(msgType),
     payload,
   ]);
+}
+
+// ---------------------------------------------------------------------------
+// Minimalny dekoder protobuf (do odczytu ramek przychodzących z Home Assistanta)
+// ---------------------------------------------------------------------------
+interface PbField {
+  field: number;
+  wire: number;
+  varint?: bigint;
+  bytes?: Buffer;
+}
+
+function pbDecode(buf: Buffer): PbField[] {
+  const out: PbField[] = [];
+  let i = 0;
+  const readVar = (): bigint | null => {
+    let res = 0n;
+    let shift = 0n;
+    while (i < buf.length) {
+      const b = buf[i++];
+      res |= BigInt(b & 0x7f) << shift;
+      if ((b & 0x80) === 0) return res;
+      shift += 7n;
+      if (shift > 63n) return null;
+    }
+    return null;
+  };
+  while (i < buf.length) {
+    const tag = readVar();
+    if (tag === null) break;
+    const field = Number(tag >> 3n);
+    const wire = Number(tag & 7n);
+    if (wire === 0) {
+      const v = readVar();
+      if (v === null) break;
+      out.push({ field, wire, varint: v });
+    } else if (wire === 2) {
+      const len = readVar();
+      if (len === null || i + Number(len) > buf.length) break;
+      const b = buf.subarray(i, i + Number(len));
+      i += Number(len);
+      out.push({ field, wire, bytes: b });
+    } else if (wire === 1) {
+      i += 8;
+    } else if (wire === 5) {
+      i += 4;
+    } else {
+      break;
+    }
+  }
+  return out;
+}
+
+function pbFieldVarint(fields: PbField[], field: number): bigint | undefined {
+  return fields.find((f) => f.field === field && f.varint !== undefined)?.varint;
+}
+
+function pbFieldBytes(fields: PbField[], field: number): Buffer | undefined {
+  return fields.find((f) => f.field === field && f.bytes !== undefined)?.bytes;
+}
+
+function pbPackedUint64(field: number, values: bigint[]): Buffer {
+  if (values.length === 0) return Buffer.alloc(0);
+  const inner = Buffer.concat(values.map((v) => encodeVaruintBig(v)));
+  return Buffer.concat([encodeVaruint((field << 3) | 2), encodeVaruint(inner.length), inner]);
+}
+
+function encodeVaruintBig(value: bigint): Buffer {
+  let v = value;
+  const out: number[] = [];
+  while (v > 0x7fn) {
+    out.push(Number((v & 0x7fn) | 0x80n));
+    v >>= 7n;
+  }
+  out.push(Number(v & 0x7fn));
+  return Buffer.from(out);
+}
+
+function bigIntToMac(value: bigint): string {
+  const hex = value.toString(16).toUpperCase().padStart(12, '0').slice(-12);
+  return hex.match(/.{2}/g)!.join(':');
+}
+
+// Standardowa baza UUID Bluetooth SIG: 16/32-bit UUID → short_uuid, inaczej para uint64 (high, low)
+const BLE_BASE_SUFFIX_HEX = '00001000800000805f9b34fb';
+
+function uuidToShortOrSplit(uuid: string): { short?: number; high?: bigint; low?: bigint } {
+  const hex = uuid.toLowerCase().replace(/[^0-9a-f]/g, '');
+  if (hex.length === 32 && hex.endsWith(BLE_BASE_SUFFIX_HEX)) {
+    const short = parseInt(hex.slice(0, 8), 16);
+    if (Number.isFinite(short) && short !== 0) return { short };
+  }
+  const padded = hex.padStart(32, '0').slice(-32);
+  return { high: BigInt(`0x${padded.slice(0, 16)}`), low: BigInt(`0x${padded.slice(16)}`) };
 }
 
 function macToBigInt(mac: string): bigint {
@@ -383,7 +477,9 @@ interface OtaRecord {
 
 class EspHomeNodeRuntime {
   readonly esphomeVersion = APP_VERSION;
-  readonly btProxyFeatures = 0x7f;
+  // BluetoothProxyFeature: PASSIVE_SCAN(1) | ACTIVE_CONNECTIONS(2) | CACHE_CLEARING(16)
+  // | RAW_ADVERTISEMENTS(32) | STATE_AND_MODE(64)  (bez PAIRING i REMOTE_CACHING — nieobsługiwane)
+  readonly btProxyFeatures = 1 | 2 | 16 | 32 | 64;
 
   nodeName = 'esphome-bt-proxy';
   friendlyName = 'ESPHome Bluetooth Proxy';
@@ -424,7 +520,15 @@ class EspHomeNodeRuntime {
   sseClients = new Set<express.Response>();
   apiClients = new Set<net.Socket>();
   bleApiSubscribers = new Set<net.Socket>();
+  connFreeSubscribers = new Set<net.Socket>();
   stateSubscribers = new Set<net.Socket>();
+  bleScannerActiveMode = true;
+  suggestedArea = '';
+  pendingGattRequests = new Map<
+    string,
+    { socket: net.Socket; action: string; address: string; handle?: number }
+  >();
+  gattRid = 0;
   bleBridgeProc: ChildProcessWithoutNullStreams | null = null;
 
   constructor(readonly webAuth: OptionalWebAuth) {
@@ -511,6 +615,7 @@ class EspHomeNodeRuntime {
     this.otaPort = pickNumber('otaPort', 'OTA_PORT', yamlCfg.otaPort, 3232);
     this.otaPassword = pickString('otaPassword', 'OTA_PASSWORD', yamlCfg.otaPassword, '');
     this.logLevel = pickString('logLevel', 'LOG_LEVEL', yamlCfg.logLevel, 'INFO').toUpperCase();
+    this.suggestedArea = pickString('suggestedArea', 'SUGGESTED_AREA', undefined, '');
 
     const envWebPort = envNonEmpty('PORT') || envNonEmpty('WEB_PORT');
     if (envWebPort && Number.isFinite(Number(envWebPort))) {
@@ -663,10 +768,30 @@ class EspHomeNodeRuntime {
           } else if (msg.event === 'ble_adv' && msg.payload) {
             this.recordRealBleAdv(msg.payload);
           } else if (msg.event === 'gatt_state' && msg.payload) {
-            const dev = this.bleDevices.get(String(msg.payload.address).toUpperCase());
+            const addr = String(msg.payload.address).toUpperCase();
+            const dev = this.bleDevices.get(addr);
             if (dev) {
               dev.connected = Boolean(msg.payload.connected);
               this.broadcastSse('ble', Array.from(this.bleDevices.values()));
+            }
+            this.broadcastConnectionsFree();
+          } else if (msg.event === 'gatt_response' && msg.payload) {
+            this.handleGattResponse(msg.payload);
+          } else if (msg.event === 'gatt_notify_data' && msg.payload) {
+            const notifyFrame = esphomeFrame(
+              79,
+              Buffer.concat([
+                pbVarint(1, macToBigInt(String(msg.payload.address))),
+                pbVarint(2, Number(msg.payload.handle) || 0),
+                pbBytes(3, Buffer.from(String(msg.payload.data || ''), 'hex')),
+              ])
+            );
+            for (const sock of this.apiClients) {
+              try {
+                sock.write(notifyFrame);
+              } catch {
+                // ignore
+              }
             }
           }
         } catch {
@@ -712,6 +837,8 @@ class EspHomeNodeRuntime {
     rssi: number;
     manufacturerId?: string;
     serviceUuids?: string[];
+    addressType?: number;
+    raw?: string;
   }) {
     const addr = adv.address.toUpperCase();
     this.blePacketsTotal += 1;
@@ -739,14 +866,16 @@ class EspHomeNodeRuntime {
     this.bleDevices.set(addr, updated);
     this.broadcastSse('ble', Array.from(this.bleDevices.values()));
 
-    if (this.bleApiSubscribers.size > 0) {
-      const payload = Buffer.concat([
+    // BluetoothLERawAdvertisementsResponse (93) — tego używa dzisiejszy Home Assistant
+    // (bleak_esphome); zawiera surowe dane AD + rssi + typ adresu.
+    if (this.bleApiSubscribers.size > 0 && adv.raw) {
+      const advMsg = Buffer.concat([
         pbVarint(1, macToBigInt(updated.address)),
-        pbBytes(2, Buffer.from(updated.name, 'utf8')),
-        pbSint32(3, updated.rssi),
-        pbVarint(6, 1),
+        pbSint32(2, updated.rssi),
+        pbVarint(3, adv.addressType ?? 1),
+        pbBytes(4, Buffer.from(adv.raw, 'hex')),
       ]);
-      const frame = esphomeFrame(67, payload);
+      const frame = esphomeFrame(93, pbBytes(1, advMsg));
       for (const sock of this.bleApiSubscribers) {
         try {
           sock.write(frame);
@@ -812,15 +941,18 @@ class EspHomeNodeRuntime {
             socket.destroy();
             return;
           }
+          const payload = buf.subarray(offset, offset + msgLen);
           buf = buf.subarray(offset + msgLen);
-          this.handleNativeApiMessage(socket, peer, msgType);
+          this.handleNativeApiMessage(socket, peer, msgType, payload);
         }
       });
 
       socket.on('close', () => {
         this.apiClients.delete(socket);
         this.bleApiSubscribers.delete(socket);
+        this.connFreeSubscribers.delete(socket);
         this.stateSubscribers.delete(socket);
+        this.dropGattRequestsForSocket(socket);
         this.emitLog('I', 'api', `Rozłączono klienta Native API ${peer}`);
         this.broadcastSse('status', this.getStatusSnapshot());
       });
@@ -828,7 +960,9 @@ class EspHomeNodeRuntime {
       socket.on('error', () => {
         this.apiClients.delete(socket);
         this.bleApiSubscribers.delete(socket);
+        this.connFreeSubscribers.delete(socket);
         this.stateSubscribers.delete(socket);
+        this.dropGattRequestsForSocket(socket);
       });
     });
 
@@ -843,15 +977,15 @@ class EspHomeNodeRuntime {
     });
   }
 
-  private handleNativeApiMessage(socket: net.Socket, peer: string, msgType: number) {
+  private handleNativeApiMessage(socket: net.Socket, peer: string, msgType: number, payload: Buffer) {
     if (msgType === 1) {
-      const payload = Buffer.concat([
+      const resp = Buffer.concat([
         pbVarint(1, 1),
         pbVarint(2, 10),
         pbString(3, `${this.nodeName} (ESPHome ${this.esphomeVersion})`),
         pbString(4, this.nodeName),
       ]);
-      socket.write(esphomeFrame(2, payload));
+      socket.write(esphomeFrame(2, resp));
     } else if (msgType === 3) {
       socket.write(esphomeFrame(4, Buffer.alloc(0)));
     } else if (msgType === 5) {
@@ -860,20 +994,24 @@ class EspHomeNodeRuntime {
     } else if (msgType === 7) {
       socket.write(esphomeFrame(8, Buffer.alloc(0)));
     } else if (msgType === 9) {
-      const payload = Buffer.concat([
+      // DeviceInfoResponse — numeracja pól wg esphome/components/api/api.proto
+      const parts: Buffer[] = [
         pbString(2, this.nodeName),
         pbString(3, this.adapterMac),
         pbString(4, this.esphomeVersion),
         pbString(5, 'Docker-Linux'),
-        pbString(6, 'ESP32-Docker-BTProxy'),
-        pbString(10, 'esphome.bluetooth-proxy'),
-        pbString(11, this.esphomeVersion),
+        pbString(6, 'ESPHome Node Emulator (Docker)'),
+        pbString(8, 'esphome.bluetooth-proxy'),
+        pbString(9, this.esphomeVersion),
+        pbVarint(10, this.webPort),
+        pbString(12, 'ESPHome'),
+        pbString(13, this.friendlyName),
         pbVarint(15, this.btProxyFeatures),
-        pbString(16, 'ESPHome Docker'),
-        pbString(17, this.friendlyName),
-        pbString(18, this.adapterMac),
-      ]);
-      socket.write(esphomeFrame(10, payload));
+      ];
+      // pole 16 = suggested_area (HA proponuje ten obszar przy dodawaniu) — tylko gdy ustawione
+      if (this.suggestedArea) parts.push(pbString(16, this.suggestedArea));
+      parts.push(pbString(18, this.adapterMac));
+      socket.write(esphomeFrame(10, Buffer.concat(parts)));
     } else if (msgType === 11) {
       const uptimeSensor = Buffer.concat([
         pbString(1, 'node_uptime'),
@@ -896,18 +1034,298 @@ class EspHomeNodeRuntime {
       this.stateSubscribers.add(socket);
       this.pushSensorStates(socket);
     } else if (msgType === 66) {
+      // SubscribeBluetoothLEAdvertisementsRequest — natychmiast odpowiadamy stanem skanera (126)
       const firstSubscribe = !this.bleApiSubscribers.has(socket);
       this.bleApiSubscribers.add(socket);
-      const connectedCount = Array.from(this.bleDevices.values()).filter((d) => d.connected).length;
-      const freeSlots = Math.max(0, this.maxBleConnections - connectedCount);
-      socket.write(
-        esphomeFrame(77, Buffer.concat([pbVarint(1, freeSlots), pbVarint(2, this.maxBleConnections)]))
-      );
-      // HA ponawia subskrypcję co kilkadziesiąt sekund — logujemy tylko pierwsze zgłoszenie, żeby nie spamować
+      this.sendScannerState(socket);
       if (firstSubscribe) {
         this.emitLog('I', 'bluetooth_proxy', `Klient ${peer} zasubskrybował reklamy Bluetooth Proxy`);
       }
+    } else if (msgType === 87) {
+      this.bleApiSubscribers.delete(socket);
+    } else if (msgType === 127) {
+      // BluetoothScannerSetModeRequest {mode: 1}
+      const mode = Number(pbFieldVarint(pbDecode(payload), 1) ?? 0);
+      this.bleScannerActiveMode = mode === 1;
+      this.sendBridgeCommand({ action: 'set_scan_mode', active: this.bleScannerActiveMode });
+      for (const s of this.bleApiSubscribers) this.sendScannerState(s);
+      this.emitLog('I', 'bluetooth_proxy', `Tryb skanowania BLE -> ${this.bleScannerActiveMode ? 'ACTIVE' : 'PASSIVE'}`);
+    } else if (msgType === 80) {
+      this.connFreeSubscribers.add(socket);
+      this.sendConnectionsFree(socket);
+    } else if (msgType === 68) {
+      // BluetoothDeviceRequest: connect / disconnect / clear cache
+      const fields = pbDecode(payload);
+      const addrBig = pbFieldVarint(fields, 1) ?? 0n;
+      const address = bigIntToMac(addrBig);
+      const reqType = Number(pbFieldVarint(fields, 2) ?? 0);
+      if (reqType === 1) {
+        // DISCONNECT
+        this.gattRequest(socket, 'gatt_disconnect', { address });
+      } else if (reqType === 6) {
+        // CLEAR_CACHE
+        socket.write(esphomeFrame(88, Buffer.concat([pbVarint(1, addrBig), pbVarint(2, 1)])));
+      } else if (reqType === 2 || reqType === 3) {
+        // PAIR / UNPAIR — nieobsługiwane (flaga PAIRING nie jest zgłaszana)
+        const t = reqType === 2 ? 85 : 86;
+        socket.write(esphomeFrame(t, Buffer.concat([pbVarint(1, addrBig), pbVarint(2, 0), pbSint32(3, 1)])));
+      } else {
+        // CONNECT / CONNECT_V3_WITH_CACHE / CONNECT_V3_WITHOUT_CACHE
+        this.gattRequest(socket, 'gatt_connect', { address });
+      }
+    } else if (msgType === 70) {
+      const address = bigIntToMac(pbFieldVarint(pbDecode(payload), 1) ?? 0n);
+      this.gattRequest(socket, 'gatt_get_services', { address });
+    } else if (msgType === 73) {
+      const fields = pbDecode(payload);
+      const address = bigIntToMac(pbFieldVarint(fields, 1) ?? 0n);
+      const handle = Number(pbFieldVarint(fields, 2) ?? 0);
+      this.gattRequest(socket, 'gatt_read', { address, handle }, handle);
+    } else if (msgType === 75) {
+      const fields = pbDecode(payload);
+      const address = bigIntToMac(pbFieldVarint(fields, 1) ?? 0n);
+      const handle = Number(pbFieldVarint(fields, 2) ?? 0);
+      const wantResponse = Number(pbFieldVarint(fields, 3) ?? 0) !== 0;
+      const data = pbFieldBytes(fields, 4) ?? Buffer.alloc(0);
+      this.gattRequest(
+        socket,
+        'gatt_write',
+        { address, handle, data: data.toString('hex'), response: wantResponse },
+        handle
+      );
+    } else if (msgType === 76) {
+      const fields = pbDecode(payload);
+      const address = bigIntToMac(pbFieldVarint(fields, 1) ?? 0n);
+      const handle = Number(pbFieldVarint(fields, 2) ?? 0);
+      this.gattRequest(socket, 'gatt_read_desc', { address, handle }, handle);
+    } else if (msgType === 77) {
+      const fields = pbDecode(payload);
+      const address = bigIntToMac(pbFieldVarint(fields, 1) ?? 0n);
+      const handle = Number(pbFieldVarint(fields, 2) ?? 0);
+      const data = pbFieldBytes(fields, 3) ?? Buffer.alloc(0);
+      this.gattRequest(socket, 'gatt_write_desc', { address, handle, data: data.toString('hex') }, handle);
+    } else if (msgType === 78) {
+      const fields = pbDecode(payload);
+      const address = bigIntToMac(pbFieldVarint(fields, 1) ?? 0n);
+      const handle = Number(pbFieldVarint(fields, 2) ?? 0);
+      const enable = Number(pbFieldVarint(fields, 3) ?? 0) !== 0;
+      this.gattRequest(socket, 'gatt_notify', { address, handle, enable }, handle);
     }
+  }
+
+  private sendScannerState(socket: net.Socket) {
+    // BluetoothScannerStateResponse (126): state RUNNING=2 gdy skaner działa, inaczej STOPPED=5
+    const state = this.bleBridgeActive && this.bleScanActive ? 2 : 5;
+    const mode = this.bleScannerActiveMode ? 1 : 0;
+    try {
+      socket.write(
+        esphomeFrame(
+          126,
+          Buffer.concat([pbVarint(1, state), pbVarint(2, mode), pbVarint(3, mode)])
+        )
+      );
+    } catch {
+      // ignore
+    }
+  }
+
+  private sendConnectionsFree(socket: net.Socket) {
+    const allocated = Array.from(this.bleDevices.values())
+      .filter((d) => d.connected)
+      .map((d) => macToBigInt(d.address));
+    const free = Math.max(0, this.maxBleConnections - allocated.length);
+    const parts: Buffer[] = [pbVarint(1, free), pbVarint(2, this.maxBleConnections)];
+    if (allocated.length > 0) parts.push(pbPackedUint64(3, allocated));
+    try {
+      socket.write(esphomeFrame(81, Buffer.concat(parts)));
+    } catch {
+      // ignore
+    }
+  }
+
+  private broadcastConnectionsFree() {
+    for (const sock of this.connFreeSubscribers) {
+      if (sock.destroyed) {
+        this.connFreeSubscribers.delete(sock);
+        continue;
+      }
+      this.sendConnectionsFree(sock);
+    }
+  }
+
+  private dropGattRequestsForSocket(socket: net.Socket) {
+    for (const [rid, req] of this.pendingGattRequests.entries()) {
+      if (req.socket === socket) this.pendingGattRequests.delete(rid);
+    }
+  }
+
+  private gattRequest(
+    socket: net.Socket,
+    action: string,
+    args: Record<string, unknown>,
+    handle?: number
+  ) {
+    const address = String(args.address ?? '').toUpperCase();
+    const addrBig = macToBigInt(address);
+    const bridgeOk = this.bleBridgeProc && !this.bleBridgeProc.killed;
+    if (!bridgeOk) {
+      if (action === 'gatt_connect' || action === 'gatt_disconnect') {
+        socket.write(
+          esphomeFrame(
+            69,
+            Buffer.concat([pbVarint(1, addrBig), pbVarint(2, 0), pbVarint(3, 0), pbSint32(4, -19)])
+          )
+        );
+      } else {
+        socket.write(
+          esphomeFrame(
+            82,
+            Buffer.concat([pbVarint(1, addrBig), pbVarint(2, handle ?? 0), pbSint32(3, -19)])
+          )
+        );
+      }
+      return;
+    }
+    const rid = `${Date.now().toString(36)}-${this.gattRid++}`;
+    this.pendingGattRequests.set(rid, { socket, action, address, handle });
+    this.sendBridgeCommand({ action, rid, ...args });
+  }
+
+  private handleGattResponse(p: {
+    rid?: string;
+    ok?: boolean;
+    connected?: boolean;
+    mtu?: number;
+    error_code?: number;
+    handle?: number;
+    data?: string;
+    services?: Array<{
+      uuid: string;
+      handle: number;
+      characteristics?: Array<{
+        uuid: string;
+        handle: number;
+        properties?: number;
+        descriptors?: Array<{ uuid: string; handle: number }>;
+      }>;
+    }>;
+  }) {
+    const pending = p.rid ? this.pendingGattRequests.get(String(p.rid)) : undefined;
+    if (!pending) return;
+    this.pendingGattRequests.delete(String(p.rid));
+    const sock = pending.socket;
+    if (sock.destroyed) return;
+    const addrBig = macToBigInt(pending.address);
+    const handle = Number(p.handle ?? pending.handle ?? 0);
+    const errCode = Number(p.error_code ?? -1);
+
+    if (pending.action === 'gatt_connect' || pending.action === 'gatt_disconnect') {
+      const ok = Boolean(p.ok);
+      const connected =
+        p.connected !== undefined ? Boolean(p.connected) : ok && pending.action === 'gatt_connect';
+      try {
+        sock.write(
+          esphomeFrame(
+            69,
+            Buffer.concat([
+              pbVarint(1, addrBig),
+              pbVarint(2, connected ? 1 : 0),
+              pbVarint(3, connected ? Number(p.mtu || 23) : 0),
+              pbSint32(4, ok || p.connected === false ? 0 : errCode),
+            ])
+          )
+        );
+      } catch {
+        // ignore
+      }
+      if (pending.action === 'gatt_connect') {
+        this.emitLog(
+          ok ? 'I' : 'W',
+          'bluetooth_proxy',
+          ok
+            ? `GATT: połączono z ${pending.address} (MTU ${Number(p.mtu || 23)})`
+            : `GATT: nie udało się połączyć z ${pending.address} (błąd ${errCode})`
+        );
+      }
+      this.broadcastConnectionsFree();
+      return;
+    }
+
+    if (!p.ok) {
+      try {
+        sock.write(
+          esphomeFrame(
+            82,
+            Buffer.concat([pbVarint(1, addrBig), pbVarint(2, handle), pbSint32(3, errCode)])
+          )
+        );
+      } catch {
+        // ignore
+      }
+      return;
+    }
+
+    try {
+      if (pending.action === 'gatt_get_services') {
+        const serviceMsgs = (p.services || []).map((svc) => this.pbGattService(svc));
+        sock.write(
+          esphomeFrame(71, Buffer.concat([pbVarint(1, addrBig), ...serviceMsgs.map((m) => pbBytes(2, m))]))
+        );
+        sock.write(esphomeFrame(72, pbVarint(1, addrBig)));
+      } else if (pending.action === 'gatt_read' || pending.action === 'gatt_read_desc') {
+        sock.write(
+          esphomeFrame(
+            74,
+            Buffer.concat([
+              pbVarint(1, addrBig),
+              pbVarint(2, handle),
+              pbBytes(3, Buffer.from(String(p.data || ''), 'hex')),
+            ])
+          )
+        );
+      } else if (pending.action === 'gatt_write' || pending.action === 'gatt_write_desc') {
+        sock.write(esphomeFrame(83, Buffer.concat([pbVarint(1, addrBig), pbVarint(2, handle)])));
+      } else if (pending.action === 'gatt_notify') {
+        sock.write(esphomeFrame(84, Buffer.concat([pbVarint(1, addrBig), pbVarint(2, handle)])));
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  private pbGattService(svc: {
+    uuid: string;
+    handle: number;
+    characteristics?: Array<{
+      uuid: string;
+      handle: number;
+      properties?: number;
+      descriptors?: Array<{ uuid: string; handle: number }>;
+    }>;
+  }): Buffer {
+    const parts: Buffer[] = [];
+    const su = uuidToShortOrSplit(svc.uuid);
+    if (su.short) parts.push(pbVarint(4, su.short));
+    else parts.push(pbPackedUint64(1, [su.high!, su.low!]));
+    parts.push(pbVarint(2, svc.handle));
+    for (const ch of svc.characteristics || []) {
+      const cparts: Buffer[] = [];
+      const cu = uuidToShortOrSplit(ch.uuid);
+      if (cu.short) cparts.push(pbVarint(5, cu.short));
+      else cparts.push(pbPackedUint64(1, [cu.high!, cu.low!]));
+      cparts.push(pbVarint(2, ch.handle));
+      cparts.push(pbVarint(3, Number(ch.properties || 0)));
+      for (const d of ch.descriptors || []) {
+        const dparts: Buffer[] = [];
+        const du = uuidToShortOrSplit(d.uuid);
+        if (du.short) dparts.push(pbVarint(3, du.short));
+        else dparts.push(pbPackedUint64(1, [du.high!, du.low!]));
+        dparts.push(pbVarint(2, d.handle));
+        cparts.push(pbBytes(4, Buffer.concat(dparts)));
+      }
+      parts.push(pbBytes(3, Buffer.concat(cparts)));
+    }
+    return Buffer.concat(parts);
   }
 
   private pushSensorStates(socket: net.Socket) {
@@ -1091,6 +1509,7 @@ class EspHomeNodeRuntime {
       friendlyName: this.friendlyName,
       esphomeVersion: this.esphomeVersion,
       esphomeMode: this.esphomeMode,
+      suggestedArea: this.suggestedArea,
       nodeIp: this.nodeIp,
       timezone: this.timezone,
       uptimeSeconds,

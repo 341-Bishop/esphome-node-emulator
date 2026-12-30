@@ -42,6 +42,8 @@ services:
       - FRIENDLY_NAME=Bluetooth Proxy Salon
       # Puste = wykrywanie automatyczne; wpisz IP hosta, jeśli mDNS nie działa w Twojej sieci
       - NODE_IP=
+      # Obszar proponowany w Home Assistant (puste = bez propozycji)
+      - SUGGESTED_AREA=
       # Wybór adaptera: po nazwie HCI albo po adresie MAC dongla (gdy jest ich kilka)
       - BT_HCI_DEVICE=hci0
       - BT_ADAPTER_MAC=
@@ -117,6 +119,7 @@ istnieje, entrypoint generuje go z ENV przy pierwszym starcie. Pełna lista zmie
 |---------|-----------|-----------|
 | `NODE_NAME` / `FRIENDLY_NAME` | `esphome-bt-proxy` / `ESPHome Bluetooth Proxy` | nazwa węzła w HA / mDNS |
 | `NODE_IP` | auto (pierwsze nie-loopback IPv4) | adres ogłaszany w mDNS |
+| `SUGGESTED_AREA` | puste | obszar proponowany przez HA przy dodawaniu węzła (puste = brak propozycji) |
 | `BT_ADAPTER_MAC` / `BT_HCI_DEVICE` | — / `hci0` | wybór adaptera: **MAC jest nadrzędny** (hciN wyliczany z MAC); `BT_HCI_DEVICE` tylko fallback |
 | `API_PORT` / `OTA_PORT` / `WEB_PORT` | `6053` / `3232` / `8080` | porty |
 | `WEB_AUTH_USER` / `WEB_AUTH_PASSWORD` | puste | logowanie panelu (oba pola razem) |
