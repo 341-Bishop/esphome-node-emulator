@@ -29,7 +29,7 @@ except Exception:
     ZEROCONF_OK = False
 
 # Wersja projektu (YYYY.M.P) — spójna z server.ts / package.json / CHANGELOG.md
-APP_VERSION = "2026.12.3"
+APP_VERSION = "2026.12.4"
 
 
 def emit(event: str, payload: dict[str, Any]) -> None:

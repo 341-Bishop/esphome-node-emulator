@@ -1,6 +1,6 @@
 # Przewodnik: uruchomienie z gotowego obrazu
 
-Obraz: **`ghcr.io/341-bishop/esphome-node-emulator`** (multi-arch: `linux/amd64`, `linux/arm64`)
+Obraz: **`ghcr.io/341-bishop/esphome-node-emulator`** (multi-arch: `linux/amd64`, `linux/arm64`, `linux/arm/v7` — m.in. Raspberry Pi 3 / HyperBian 32-bit)
 Tagi: `latest`, `2026.12.1` (numer wersji), `sha-<commit>`.
 
 Kontener udaje sprzętowy węzeł ESPHome z **Bluetooth Proxy**. Wymaga hosta z Linuxem i

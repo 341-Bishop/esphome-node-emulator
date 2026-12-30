@@ -5,6 +5,16 @@ Wszystkie istotne zmiany w tym projekcie będą udokumentowane w tym pliku.
 Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/),
 wersjonowanie: `YYYY.M.P` (rok.miesiąc.patch).
 
+## [2026.12.4] — 2026-12-30
+
+### Added
+- **Wsparcie `linux/arm/v7` (Raspberry Pi 3 / HyperBian 32-bit)** — workflow buduje obraz także dla
+  tej platformy; wcześniej obraz miał tylko amd64/arm64 i Portainer na HyperBianie zwracał
+  `no matching manifest for linux/arm/v7 in the manifest list entries`.
+  `dbus-fast` nie publikuje wheeli dla armv7, więc Dockerfile przy `TARGETARCH=arm` na czas
+  `pip install` dokłada `build-essential` + `python3-dev` (kompilacja Cythona ze źródeł),
+  a po utworzeniu venva je usuwa (`apt-get purge --auto-remove`).
+
 ## [2026.12.3] — 2026-12-29
 
 ### Fixed

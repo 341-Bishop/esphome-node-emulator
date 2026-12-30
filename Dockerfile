@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# ESPHome Node Emulator — obraz wieloarchitekturowy (amd64 / arm64)
+# ESPHome Node Emulator — obraz wieloarchitekturowy (amd64 / arm64 / arm/v7)
 
 # ---------- 1. Build frontendu (React/Vite) + bundla serwera (esbuild) ----------
 FROM node:22-bookworm-slim AS builder
@@ -11,6 +11,7 @@ RUN npm run build
 
 # ---------- 2. Runtime ----------
 FROM node:22-bookworm-slim AS runtime
+ARG TARGETARCH
 
 # bluez = hciconfig (entrypoint) + narzędzia HCI; python3 dla mostka bleak/zeroconf
 # libdbus-1-3 + dbus = komunikacja z systemowym D-Busem hosta (/var/run/dbus)
@@ -25,9 +26,21 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 COPY runtime/requirements.txt runtime/requirements-esphome.txt ./runtime/
-RUN python3 -m venv /opt/venv \
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1
+# dbus-fast nie publikuje wheeli dla linux/arm/v7 (Raspberry Pi 32-bit) — na TARGETARCH=arm
+# kompilujemy je ze źródeł (Cython), więc na czas pip install dokładamy build-essential + python3-dev
+# i usuwamy je po instalacji venva.
+RUN if [ "$TARGETARCH" = "arm" ]; then \
+      apt-get update && apt-get install -y --no-install-recommends build-essential python3-dev \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi \
+ && python3 -m venv /opt/venv \
  && /opt/venv/bin/pip install --no-cache-dir -r runtime/requirements.txt \
- && if [ "$WITH_ESPHOME" = "1" ]; then /opt/venv/bin/pip install --no-cache-dir -r runtime/requirements-esphome.txt; fi
+ && if [ "$WITH_ESPHOME" = "1" ]; then /opt/venv/bin/pip install --no-cache-dir -r runtime/requirements-esphome.txt; fi \
+ && if [ "$TARGETARCH" = "arm" ]; then \
+      apt-get purge -y --auto-remove build-essential python3-dev \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi
 
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/server.js ./server.js
