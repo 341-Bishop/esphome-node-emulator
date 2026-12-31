@@ -5,6 +5,17 @@ Wszystkie istotne zmiany w tym projekcie będą udokumentowane w tym pliku.
 Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/),
 wersjonowanie: `YYYY.M.P` (rok.miesiąc.patch).
 
+## [2026.12.7] — 2026-12-31
+
+### Fixed
+- **`REMOTE_CACHING` w `bluetooth_proxy_feature_flags` (115 → 119)** — bez tej flagi dzisiejsze HA
+  (aioesphomeapi 46+/bleak_esphome 4.x) odmawia łączenia się przez proxy komunikatem
+  „ESPHome device does not support REMOTE_CACHING feature" (dotknęło integracji `ld2410_ble`:
+  `binary_sensor.*_motion` unavailable). aioesphomeapi wymaga flagi do wysyłania żądań
+  `CONNECT_V3_WITH_CACHE` (4) / `CONNECT_V3_WITHOUT_CACHE` (5) — nasz mostek obsługiwał oba typy
+  od 2026.12.5; cache usług trzyma HA po swojej stronie, a notyfikacje (po fladze) HA włącza przez
+  zapis deskryptora CCCD, który już obsługujemy (77→83).
+
 ## [2026.12.6] — 2026-12-30
 
 ### Changed

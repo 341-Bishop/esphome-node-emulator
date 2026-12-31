@@ -9,7 +9,7 @@ import readline from 'node:readline';
 import express from 'express';
 
 // Wersja projektu (YYYY.M.P) — spójna z package.json / CHANGELOG.md
-const APP_VERSION = '2026.12.6';
+const APP_VERSION = '2026.12.7';
 // Twarde limity ramek — chronią przed pamięciowym DoS od klienta LAN
 const MAX_NATIVE_API_FRAME = 1024 * 1024;
 const MAX_NATIVE_API_BUFFER = 2 * 1024 * 1024;
@@ -477,9 +477,12 @@ interface OtaRecord {
 
 class EspHomeNodeRuntime {
   readonly esphomeVersion = APP_VERSION;
-  // BluetoothProxyFeature: PASSIVE_SCAN(1) | ACTIVE_CONNECTIONS(2) | CACHE_CLEARING(16)
-  // | RAW_ADVERTISEMENTS(32) | STATE_AND_MODE(64)  (bez PAIRING i REMOTE_CACHING — nieobsługiwane)
-  readonly btProxyFeatures = 1 | 2 | 16 | 32 | 64;
+  // BluetoothProxyFeature: PASSIVE_SCAN(1) | ACTIVE_CONNECTIONS(2) | REMOTE_CACHING(4)
+  // | CACHE_CLEARING(16) | RAW_ADVERTISEMENTS(32) | STATE_AND_MODE(64) = 119.
+  // REMOTE_CACHING jest wymagane przez aioesphomeapi 46+/bleak_esphome 4.x: bez niego
+  // HA odmawia łączenia się przez proxy („does not support REMOTE_CACHING feature").
+  // (bez PAIRING — nie realizujemy parowania; cache usług trzyma HA po swojej stronie)
+  readonly btProxyFeatures = 1 | 2 | 4 | 16 | 32 | 64;
 
   nodeName = 'esphome-bt-proxy';
   friendlyName = 'ESPHome Bluetooth Proxy';
