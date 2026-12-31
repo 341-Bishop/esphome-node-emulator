@@ -9,7 +9,7 @@ import readline from 'node:readline';
 import express from 'express';
 
 // Wersja projektu (YYYY.M.P) — spójna z package.json / CHANGELOG.md
-const APP_VERSION = '2026.12.7';
+const APP_VERSION = '2026.12.8';
 // Twarde limity ramek — chronią przed pamięciowym DoS od klienta LAN
 const MAX_NATIVE_API_FRAME = 1024 * 1024;
 const MAX_NATIVE_API_BUFFER = 2 * 1024 * 1024;
@@ -527,6 +527,16 @@ class EspHomeNodeRuntime {
   stateSubscribers = new Set<net.Socket>();
   bleScannerActiveMode = true;
   suggestedArea = '';
+  peerDiscovery = (process.env.ENABLE_PEER_DISCOVERY || 'true').toLowerCase() !== 'false';
+  peers: Array<{
+    name: string;
+    friendly?: string;
+    host?: string;
+    ip: string;
+    webPort: number;
+    apiPort?: number;
+    version?: string;
+  }> = [];
   pendingGattRequests = new Map<
     string,
     { socket: net.Socket; action: string; address: string; handle?: number }
@@ -753,6 +763,8 @@ class EspHomeNodeRuntime {
           API_PORT: String(this.apiPort),
           BT_ADAPTER_MAC: this.adapterMac,
           ENABLE_MDNS: String(this.enableMdns),
+          ENABLE_PEER_DISCOVERY: String(this.peerDiscovery),
+          WEB_PORT: String(this.webPort),
           BLE_SCAN_ACTIVE: String(this.bleScanActive),
         },
         stdio: ['pipe', 'pipe', 'pipe'],
@@ -780,6 +792,9 @@ class EspHomeNodeRuntime {
             this.broadcastConnectionsFree();
           } else if (msg.event === 'gatt_response' && msg.payload) {
             this.handleGattResponse(msg.payload);
+          } else if (msg.event === 'peers_update' && msg.payload) {
+            this.peers = Array.isArray(msg.payload.peers) ? msg.payload.peers : [];
+            this.broadcastSse('status', this.getStatusSnapshot());
           } else if (msg.event === 'gatt_notify_data' && msg.payload) {
             const notifyFrame = esphomeFrame(
               79,
@@ -1513,6 +1528,8 @@ class EspHomeNodeRuntime {
       esphomeVersion: this.esphomeVersion,
       esphomeMode: this.esphomeMode,
       suggestedArea: this.suggestedArea,
+      peerDiscoveryEnabled: this.peerDiscovery,
+      peers: this.peers.filter((p) => p && p.name && p.name !== this.nodeName),
       nodeIp: this.nodeIp,
       timezone: this.timezone,
       uptimeSeconds,

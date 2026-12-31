@@ -80,6 +80,32 @@ export function Sidebar({
         })}
       </nav>
 
+      {status && status.peers && status.peers.length > 0 && (
+        <div className="border-t border-slate-200 px-3 py-3">
+          <div className="px-2 pb-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-400">
+            Inne węzły
+          </div>
+          <ul className="space-y-0.5">
+            {status.peers.map((peer) => (
+              <li key={peer.name}>
+                <a
+                  href={`http://${peer.ip}:${peer.webPort}/`}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={`Otwórz panel ${peer.friendly || peer.name} (${peer.ip}:${peer.webPort})`}
+                  className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm rounded-lg text-slate-700 hover:bg-slate-50 hover:text-slate-900"
+                >
+                  <span className="truncate">{peer.friendly || peer.name}</span>
+                  <span className="font-mono text-[11px] text-slate-400 shrink-0 tabular-nums">
+                    {peer.ip}:{peer.webPort}
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div className="border-t border-slate-200 px-5 py-4 text-xs text-slate-600 space-y-1.5">
         <div className="font-medium text-slate-900 truncate">
           {status?.friendlyName || 'ESPHome Bluetooth Proxy'}

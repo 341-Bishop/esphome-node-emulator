@@ -49,6 +49,16 @@ export interface AuthState {
   nodeName?: string;
 }
 
+export interface PeerNode {
+  name: string;
+  friendly?: string;
+  host?: string;
+  ip: string;
+  webPort: number;
+  apiPort?: number;
+  version?: string;
+}
+
 export interface NodeStatus {
   nodeName: string;
   friendlyName: string;
@@ -59,6 +69,8 @@ export interface NodeStatus {
   uptimeSeconds: number;
   startedAt?: string;
   suggestedArea?: string;
+  peerDiscoveryEnabled?: boolean;
+  peers?: PeerNode[];
   configPath: string;
   yamlFilePresent: boolean;
   configSources: Record<string, ConfigSource>;

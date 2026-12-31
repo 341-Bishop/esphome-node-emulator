@@ -63,6 +63,8 @@ services:
       - BLE_SCAN_ACTIVE=true
       - LOG_LEVEL=INFO
       - ENABLE_MDNS=true
+      # Lista innych węzłów emulatora w panelu (mDNS, bez pingów; false = wyłączone)
+      - ENABLE_PEER_DISCOVERY=true
     volumes:
       - /var/run/dbus:/var/run/dbus:ro
       - /sys/class/bluetooth:/sys/class/bluetooth:ro
@@ -127,7 +129,8 @@ istnieje, entrypoint generuje go z ENV przy pierwszym starcie. Pełna lista zmie
 | `OTA_ALLOW_UNAUTHENTICATED` | `false` | świadome otwarcie Web OTA bez ochrony |
 | `BLE_ACTIVE_CONNECTIONS` | `5` | limit równoległych połączeń GATT |
 | `BLE_SCAN_ACTIVE` | `true` | skanowanie BLE on/off |
-| `ENABLE_MDNS` | `true` | rejestracja `_esphomelib._tcp` |
+| `ENABLE_MDNS` | `true` | rejestracja `_esphomelib._tcp` (i `_esphome-node._tcp` dla listy węzłów) |
+| `ENABLE_PEER_DISCOVERY` | `true` | nasłuch innych węzłów emulatora (mDNS) → lista „Inne węzły” w panelu |
 | `ESPHOME_MODE` | `virtual_proxy` | `host_compile` tylko w obrazie z `WITH_ESPHOME=1` |
 
 ## 7. Rozwiązywanie problemów

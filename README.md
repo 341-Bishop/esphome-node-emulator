@@ -66,7 +66,8 @@ w [.env.example](.env.example). Najważniejsze:
 | `WEB_AUTH_USER` / `WEB_AUTH_PASSWORD` | puste | logowanie do panelu (oba pola wymagane) |
 | `OTA_ALLOW_UNAUTHENTICATED` | `false` | świadoma zgoda na otwarte Web OTA |
 | `BLE_ACTIVE_CONNECTIONS` | `5` | limit równoległych połączeń GATT |
-| `ENABLE_MDNS` | `true` | rejestracja `_esphomelib._tcp` |
+| `ENABLE_MDNS` | `true` | rejestracja `_esphomelib._tcp` (+ `_esphome-node._tcp` dla listy węzłów) |
+| `ENABLE_PEER_DISCOVERY` | `true` | nasłuch innych węzłów emulatora (mDNS) — lista „Inne węzły” w panelu |
 | `ESPHOME_MODE` | `virtual_proxy` | `host_compile` = natywny `esphome run --device host` (obraz z `WITH_ESPHOME=1`) |
 
 ## Bezpieczeństwo

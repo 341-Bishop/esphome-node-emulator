@@ -5,6 +5,22 @@ Wszystkie istotne zmiany w tym projekcie będą udokumentowane w tym pliku.
 Format oparty na [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/),
 wersjonowanie: `YYYY.M.P` (rok.miesiąc.patch).
 
+## [2026.12.8] — 2026-12-31
+
+### Added
+- **Lista „Inne węzły" w panelu (mDNS, bez pingów i cyklicznego HTTP).** Każdy węzeł ogłasza obok
+  `_esphomelib._tcp` drugą, własną usługę `_esphome-node._tcp.local` (TXT: `name`, `friendly`,
+  `web`, `api`, `version`) — dzięki temu inne nody znają **port panelu web** (zawsze bywa inny).
+  Mostek nasłuchuje tej usługi przez istniejący zeroconf: jedno zapytanie przy starcie, potem tylko
+  odbiera anonse, które sieć i tak widzi (każdy węzeł odświeża swój wpis przed TTL; zniknięcie wpisu
+  = węzeł zniknął). Panel: sekcja „Inne węzły" w sidebarze — nazwa + `ip:port`, klik otwiera panel
+  w nowej karcie. Własny węzeł odfiltrowany. Wyłącznik: `ENABLE_PEER_DISCOVERY=false`.
+- `/api/status`: pola `peers[]` i `peerDiscoveryEnabled`.
+
+### Uwaga
+- Nazwa typu usługi w mDNS ma limit 15 znaków (zeroconf wymusza) — stąd `_esphome-node._tcp`
+  zamiast dłuższego `_esphome-node-panel._tcp`.
+
 ## [2026.12.7] — 2026-12-31
 
 ### Fixed

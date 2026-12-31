@@ -24,14 +24,16 @@ except Exception:
     BLEAK_OK = False
 
 try:
-    from zeroconf import ServiceInfo
-    from zeroconf.asyncio import AsyncZeroconf
+    from zeroconf import ServiceInfo, ServiceStateChange
+    from zeroconf.asyncio import AsyncServiceBrowser, AsyncZeroconf
     ZEROCONF_OK = True
 except Exception:
     ZEROCONF_OK = False
 
+PEER_SERVICE_TYPE = "_esphome-node._tcp.local."
+
 # Wersja projektu (YYYY.M.P) — spójna z server.ts / package.json / CHANGELOG.md
-APP_VERSION = "2026.12.7"
+APP_VERSION = "2026.12.8"
 
 BLE_BASE_SUFFIX = "-0000-1000-8000-00805f9b34fb"
 
@@ -192,10 +194,14 @@ class BlueZBridge:
         self.friendly_name = os.getenv("FRIENDLY_NAME", "ESPHome Bluetooth Proxy")
         self.node_ip = os.getenv("NODE_IP", "127.0.0.1")
         self.api_port = int(os.getenv("API_PORT", "6053"))
+        self.web_port = int(os.getenv("WEB_PORT", "8080"))
         self.mac = os.getenv("BT_ADAPTER_MAC", "02:00:00:00:00:01")
         self.enable_mdns = os.getenv("ENABLE_MDNS", "true").lower() == "true"
+        self.peer_discovery = os.getenv("ENABLE_PEER_DISCOVERY", "true").lower() == "true"
         self.scan_active = os.getenv("BLE_SCAN_ACTIVE", "true").lower() == "true"
         self.scan_mode_active = True
+        self.peers: dict[str, dict[str, Any]] = {}
+        self.peer_browser: Any = None
         self.clients: dict[str, Any] = {}
         self.scanner: Any = None
         self.scanner_running = False
@@ -224,10 +230,86 @@ class BlueZBridge:
             )
             await azc.async_register_service(info)
             emit("log", {"level": "I", "tag": "mdns", "message": f"Ogłoszono _esphomelib._tcp.local. -> {self.node_ip}:{self.api_port}"})
+            # Własny typ usługi do wymiany informacji o panelach między naszymi węzłami
+            # (port panelu web zmienia się między hostami, więc jest w TXT; bez żadnych sekretów).
+            try:
+                panel_info = ServiceInfo(
+                    PEER_SERVICE_TYPE,
+                    f"{self.node_name}.{PEER_SERVICE_TYPE}",
+                    addresses=[socket.inet_aton(self.node_ip)],
+                    port=self.web_port,
+                    properties={
+                        b"name": self.node_name.encode(),
+                        b"friendly": self.friendly_name.encode(),
+                        b"web": str(self.web_port).encode(),
+                        b"api": str(self.api_port).encode(),
+                        b"version": APP_VERSION.encode(),
+                    },
+                    server=f"{self.node_name}.local.",
+                )
+                await azc.async_register_service(panel_info)
+                emit("log", {"level": "I", "tag": "mdns", "message": f"Ogłoszono {PEER_SERVICE_TYPE} -> {self.node_ip}:{self.web_port}"})
+            except Exception as exc:
+                emit("log", {"level": "W", "tag": "mdns", "message": f"Nie ogłoszono panelu ({PEER_SERVICE_TYPE}): {exc}"})
             return azc
         except Exception as exc:
             emit("log", {"level": "W", "tag": "mdns", "message": f"Pominięto rejestrację mDNS: {exc}"})
             return None
+
+    # ---------------------------------------------------------------------
+    # Pasujący nasłuch innych węzłów (mDNS) — bez pingów i cyklicznego HTTP.
+    # Browser wysyła zapytanie raz przy starcie, potem tylko odbiera cudze anonse
+    # (każdy węzeł sam odświeża swój wpis przed wygaśnięciem TTL).
+    # ---------------------------------------------------------------------
+    def _emit_peers(self) -> None:
+        emit("peers_update", {"peers": sorted(self.peers.values(), key=lambda p: str(p.get("name", "")).lower())})
+
+    async def _peer_state_change(self, azc: AsyncZeroconf, name: str, state_change: Any) -> None:
+        try:
+            if state_change in (ServiceStateChange.Added, ServiceStateChange.Updated):
+                info = await azc.async_get_service_info(PEER_SERVICE_TYPE, name)
+                if not info:
+                    return
+                props: dict[str, str] = {}
+                for k, v in (info.properties or {}).items():
+                    ks = k.decode("utf-8", "ignore") if isinstance(k, (bytes, bytearray)) else str(k)
+                    if isinstance(v, (bytes, bytearray)):
+                        props[ks] = v.decode("utf-8", "ignore")
+                    elif v is not None:
+                        props[ks] = str(v)
+                addrs = info.parsed_addresses() or []
+                peer = {
+                    "name": props.get("name") or name.split(".")[0],
+                    "friendly": props.get("friendly", ""),
+                    "host": (info.server or "").rstrip("."),
+                    "ip": addrs[0] if addrs else "",
+                    "webPort": int(props.get("web") or info.port or 0),
+                    "apiPort": int(props.get("api") or 0),
+                    "version": props.get("version", ""),
+                }
+                self.peers[name] = peer
+                self._emit_peers()
+            elif state_change is ServiceStateChange.Removed:
+                if self.peers.pop(name, None) is not None:
+                    self._emit_peers()
+        except Exception as exc:
+            emit("log", {"level": "D", "tag": "mdns", "message": f"Peer {name}: {exc}"})
+
+    async def start_peer_browser(self, azc: AsyncZeroconf | None) -> None:
+        if not (azc and self.peer_discovery and ZEROCONF_OK):
+            return
+        try:
+            loop = asyncio.get_running_loop()
+
+            def on_change(zeroconf: Any, service_type: str, name: str, state_change: Any) -> None:
+                loop.create_task(self._peer_state_change(azc, name, state_change))
+
+            self.peer_browser = AsyncServiceBrowser(
+                azc.zeroconf, PEER_SERVICE_TYPE, handlers=[on_change]
+            )
+            emit("log", {"level": "I", "tag": "mdns", "message": f"Nasłuch innych węzłów: {PEER_SERVICE_TYPE}"})
+        except Exception as exc:
+            emit("log", {"level": "W", "tag": "mdns", "message": f"Nie uruchomiono nasłuchu węzłów: {exc}"})
 
     def _make_scanner(self, on_detect: Any) -> Any:
         # Tryb PASYWNY (HA często go żąda) w bleak/BlueZ wymaga or_patterns (monitor bez wzorca
@@ -501,6 +583,7 @@ class BlueZBridge:
 
     async def run(self) -> None:
         azc = await self.start_mdns()
+        await self.start_peer_browser(azc)
         await self.start_scanner()
         try:
             await self.handle_commands()

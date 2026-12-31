@@ -1,6 +1,6 @@
 {
   "name": "ESPHome Node Emulator",
-  "version": "2026.12.7",
+  "version": "2026.12.8",
   "description": "Emulator węzła ESPHome w Dockerze z Bluetooth Proxy, panelem webowym, obsługą OTA i mostkiem BlueZ do Home Assistanta.",
   "requestFramePermissions": []
 }
